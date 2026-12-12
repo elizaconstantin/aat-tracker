@@ -55,7 +55,7 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: #1F6A85;
+  --primary: #2F7FC1;
   --primary-foreground: #FFFFFF;
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -66,7 +66,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-    --ring: #3E95AF;
+  --ring: #2F7FC1;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -75,7 +75,7 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: #1F6A85;
+   --sidebar-primary: #2F7FC1;
    --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
@@ -126,5 +126,49 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+@theme inline {
+  --font-display: var(--font-jakarta);
+  --color-navy: #121a2e;
+  --color-navy-soft: #1e2940;
+  --color-brand-orange: #f8871c;
+  --color-brand-orange-dark: #c2560f;
+}
+
+@layer components {
+  .card-3d {
+    background: linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
+    border: 1px solid #e1e6ee;
+    border-bottom: 3px solid #cbd3df;
+    box-shadow: inset 0 1px 0 #fff, 0 1px 1px rgba(18, 26, 46, 0.06),
+      0 6px 12px -2px rgba(18, 26, 46, 0.1), 0 22px 40px -14px rgba(18, 26, 46, 0.38);
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s,
+      border-color 0.22s, background 0.22s;
+  }
+  .card-3d:hover {
+    background: linear-gradient(180deg, #f6fafe 0%, #e6f1fb 100%);
+    border-color: #a9cbea;
+    border-bottom-color: #2f7fc1;
+    transform: translateY(-5px);
+    box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgba(18, 26, 46, 0.06),
+      0 12px 22px -4px rgba(47, 127, 193, 0.2), 0 34px 56px -16px rgba(47, 127, 193, 0.5);
+  }
+  .card-3d:active {
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(18, 26, 46, 0.12),
+      0 8px 16px -6px rgba(18, 26, 46, 0.3);
+  }
+  .card-3d-warn:hover {
+    background: linear-gradient(180deg, #fffaf4 0%, #ffedda 100%);
+    border-color: #f5c291;
+    border-bottom-color: #f8871c;
+    box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgba(18, 26, 46, 0.06),
+      0 12px 22px -4px rgba(248, 135, 28, 0.2), 0 34px 56px -16px rgba(248, 135, 28, 0.5);
+  }
+  .icon-3d {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -2px 0 rgba(18, 26, 46, 0.1),
+      0 2px 4px rgba(18, 26, 46, 0.1);
   }
 }
