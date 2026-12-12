@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import * as XLSX from "xlsx";
+import { useEffect, useState } from "react";
+import { apiUrl } from "@/lib/api";
+import { useUser } from "@/lib/auth";
 import { CalendarOff, Download } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { sedinteRaport, zileLibere, type SedintaRaport, type ZiLibera } from "@/lib/mock/conducere";
+import { api } from "@/lib/api";
+import type { SedintaRaport, ZiLibera } from "@/lib/mock/conducere";
+
+type Api = { id: number; child_id: number; therapist_id: number; child_name: string; therapist_name: string; start_planned: string; planned_minutes: number; status: string; status_reason: string | null; is_group: boolean; session: { start_real: string; end_real: string | null } | null };
+type Liber = { therapist_id: number | null; date_from: string; date_to: string; type: string; note: string | null };
+const stari: Record<string, SedintaRaport["status"]> = { PLANIFICAT: "programata", EFECTUAT: "finalizata", ANULAT_FAMILIE: "anulata", ABSENT: "absent" };
 
 type Perioada = "zi" | "saptamana" | "luna" | "an";
 
@@ -40,9 +46,6 @@ const etichetaZiLibera: Record<ZiLibera["tip"], string> = {
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
-const copii = Array.from(new Set(sedinteRaport.map((s) => s.copil))).sort();
-const terapeutiLista = Array.from(new Set(sedinteRaport.map((s) => s.terapeut))).sort();
 
 // ---- Lucrul cu datele (în UTC, ca să nu sară zilele din cauza fusului orar) ----
 const zi = (s: string) => new Date(s + "T00:00:00Z");
@@ -78,12 +81,38 @@ const suma = (l: SedintaRaport[], camp: "minPlanificate" | "minReale") => l.redu
 const ore = (min: number) => `${(min / 60).toFixed(1).replace(".", ",")} h`;
 
 export default function Rapoarte() {
+  const token = useUser().user?.token;
   const [perioada, setPerioada] = useState<Perioada>("luna");
   const [ref, setRef] = useState(aziLocal);
   const [copil, setCopil] = useState("");
   const [terapeut, setTerapeut] = useState("");
 
   const [start, sfarsit] = interval(perioada, ref || aziLocal());
+
+  const [api_, setApi] = useState<{ items: Api[]; libere: Liber[] }>({ items: [], libere: [] });
+  useEffect(() => {
+    if (!token) return;
+    Promise.all([
+      api<{ items: Api[] }>(`/schedule?date_from=${start}&date_to=${sfarsit}`, {}, token),
+      api<Liber[]>("/days-off", {}, token),
+    ]).then(([s, libere]) => setApi({ items: s.items, libere })).catch(() => setApi({ items: [], libere: [] }));
+  }, [token, start, sfarsit]);
+
+  const sedinteRaport: SedintaRaport[] = api_.items.map((p) => ({
+    id: String(p.id), data: new Date(p.start_planned).toLocaleDateString("sv-SE"),
+    ora: new Date(p.start_planned).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" }),
+    copil: p.child_name, terapeut: p.therapist_name, tip: p.is_group ? "Grup" : "Terapie individuală",
+    status: stari[p.status], motiv: p.status_reason ?? undefined, minPlanificate: p.planned_minutes,
+    minReale: p.session?.end_real ? Math.round((Date.parse(p.session.end_real) - Date.parse(p.session.start_real)) / 60000) : 0,
+  }));
+  const zileLibere: ZiLibera[] = api_.libere.filter((d) => d.date_to >= start && d.date_from <= sfarsit).map((d) => ({
+    data: d.date_from < start ? start : d.date_from,
+    tip: d.type === "CONCEDIU" ? "concediu" : d.type === "MEDICAL" ? "medical" : "nelucratoare",
+    persoana: d.therapist_id ? api_.items.find((p) => p.therapist_id === d.therapist_id)?.therapist_name ?? `Terapeut #${d.therapist_id}` : undefined,
+    descriere: d.note ?? "",
+  }));
+  const copii = Array.from(new Set(sedinteRaport.map((s) => s.copil))).sort();
+  const terapeutiLista = Array.from(new Set(sedinteRaport.map((s) => s.terapeut))).sort();
 
   const randuri = sedinteRaport
     .filter(
@@ -109,75 +138,16 @@ export default function Rapoarte() {
     (z) => z.data >= start && z.data <= sfarsit && (!terapeut || !z.persoana || z.persoana === terapeut)
   );
 
-  function exporta() {
-    const wb = XLSX.utils.book_new();
-
-    const foaieSumar = XLSX.utils.aoa_to_sheet([
-      ["Raport activitate – Asociația Autism Transilvania"],
-      [],
-      ["Perioadă", `${etichetaPerioada[perioada]} (${start} – ${sfarsit})`],
-      ["Copil", copil || "Toți copiii"],
-      ["Terapeut", terapeut || "Toți terapeuții"],
-      [],
-      ["Programări", sumar.programari],
-      ["Ședințe efectuate", sumar.efectuate],
-      ["Anulări", sumar.anulari],
-      ["Absențe", sumar.absente],
-      ["Minute planificate (ședințe efectuate)", sumar.minPlanificate],
-      ["Minute reale (ședințe efectuate)", sumar.minReale],
-    ]);
-    foaieSumar["!cols"] = [{ wch: 40 }, { wch: 36 }];
-    XLSX.utils.book_append_sheet(wb, foaieSumar, "Sumar");
-
-    const foaieSedinte = XLSX.utils.json_to_sheet(
-      randuri.map((s) => ({
-        Data: s.data,
-        Ora: s.ora,
-        Copil: s.copil,
-        Terapeut: s.terapeut,
-        "Tip terapie": s.tip,
-        Status: etichetaStatus[s.status],
-        "Minute planificate": s.minPlanificate,
-        "Minute reale": s.minReale,
-        Motiv: s.motiv ?? "",
-      }))
-    );
-    foaieSedinte["!cols"] = [
-      { wch: 12 }, { wch: 7 }, { wch: 16 }, { wch: 18 }, { wch: 22 },
-      { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 40 },
-    ];
-    XLSX.utils.book_append_sheet(wb, foaieSedinte, "Ședințe");
-
-    const peTerapeut = Array.from(new Set(randuri.map((s) => s.terapeut))).map((t) => {
-      const ale = randuri.filter((s) => s.terapeut === t);
-      const ef = ale.filter((s) => s.status === "finalizata");
-      return {
-        Terapeut: t,
-        "Programări": ale.length,
-        "Ședințe efectuate": ef.length,
-        "Anulări": ale.filter((s) => s.status === "anulata").length,
-        "Absențe": ale.filter((s) => s.status === "absent").length,
-        "Minute planificate": suma(ef, "minPlanificate"),
-        "Minute reale": suma(ef, "minReale"),
-      };
+  async function exporta() {
+    const res = await fetch(`${apiUrl()}/reports/export.xlsx?from=${start}&to=${sfarsit}${copil ? `&child=${api_.items.find((p) => p.child_name === copil)?.child_id}` : ""}${terapeut ? `&therapist=${api_.items.find((p) => p.therapist_name === terapeut)?.therapist_id}` : ""}`, {
+      headers: { Authorization: `Bearer ${token}` },
     });
-    const foaieTerapeut = XLSX.utils.json_to_sheet(peTerapeut);
-    foaieTerapeut["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 18 }, { wch: 14 }];
-    XLSX.utils.book_append_sheet(wb, foaieTerapeut, "Pe terapeut");
-
-    const foaieLibere = XLSX.utils.json_to_sheet(
-      libere.map((z) => ({
-        Data: z.data,
-        Tip: etichetaZiLibera[z.tip],
-        "Persoană": z.persoana ?? "Toată asociația",
-        Descriere: z.descriere,
-      })),
-      { header: ["Data", "Tip", "Persoană", "Descriere"] }
-    );
-    foaieLibere["!cols"] = [{ wch: 12 }, { wch: 16 }, { wch: 20 }, { wch: 32 }];
-    XLSX.utils.book_append_sheet(wb, foaieLibere, "Zile libere");
-
-    XLSX.writeFile(wb, `raport-aat-${perioada}-${start}.xlsx`);
+    if (!res.ok) return alert("Exportul nu a reușit. Încearcă să te loghezi din nou.");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = `raport-aat-${start}-${sfarsit}.xlsx`;
+    link.click();
+    URL.revokeObjectURL(link.href);
   }
 
   const carduri = [
@@ -198,7 +168,7 @@ export default function Rapoarte() {
             Interval: {afiseaza(start)} – {afiseaza(sfarsit)}
           </p>
         </div>
-        <Button onClick={exporta} disabled={randuri.length === 0 && libere.length === 0}>
+        <Button onClick={exporta}>
           <Download className="size-4" /> Exportă în Excel
         </Button>
       </div>

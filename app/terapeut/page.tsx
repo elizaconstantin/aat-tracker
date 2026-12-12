@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { today, upcoming, openElsewhere, Appointment, OpenSession, Status } from "@/lib/mock";
+import { useCallback, useEffect, useState } from "react";
+import { Appointment, OpenSession, Status } from "@/lib/mock";
+import { api, ApiError } from "@/lib/api";
 import { useElapsedSeconds } from "@/hooks/useTimer";
 import { PreluareModal } from "@/components/PreluareModal";
 import { useRequireRole, logout } from "@/lib/auth";
@@ -13,6 +14,12 @@ type Session = Appointment & {
   endedAt?: Date;
   handedOverAt?: Date;
   flagged?: boolean;
+};
+
+type Item = {
+  id: number; child_id: number; child_name: string; start_planned: string; end_planned: string;
+  status: string; is_group: boolean;
+  session: { id: number; status: string; start_real: string; end_real: string | null } | null;
 };
 
 type Exceptie = OpenSession & { closedAt: Date; motiv: string };
@@ -229,40 +236,114 @@ function SessionCard({
 export default function TerapeutPage() {
   const { user, allowed } = useRequireRole("terapeut");
   const [tab, setTab] = useState<"azi" | "viitoare">("azi");
-  const [sessions, setSessions] = useState<Session[]>(today);
-  const [deschiseAltii, setDeschiseAltii] = useState<OpenSession[]>(openElsewhere);
+  const [items, setItems] = useState<Item[]>([]);
+  const [local, setLocal] = useState<Record<string, Partial<Session>>>({});
   const [exceptii, setExceptii] = useState<Exceptie[]>([]);
-  const [pending, setPending] = useState<{ id: string; acum: string } | null>(null);
+  const [pending, setPending] = useState<{ id: string; acum: string; open: OpenSession[] } | null>(null);
+  const token = user?.token;
+
+  const incarca = useCallback(async () => {
+    if (!token) return;
+    try {
+      setItems((await api<{ items: Item[] }>("/schedule/me", {}, token)).items);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) logout();
+    }
+  }, [token]);
+
+  useEffect(() => {
+    const prima = setTimeout(incarca, 0);
+    const id = setInterval(incarca, 15000);
+    return () => { clearTimeout(prima); clearInterval(id); };
+  }, [incarca]);
+
+  const azi = new Date().toDateString();
+  const deAzi = items.filter((i) => new Date(i.start_planned).toDateString() === azi);
+  // copiii dintr-un grup apar într-un singur card
+  const cheie = (i: Item) => (i.is_group ? `g${i.start_planned}` : String(i.id));
+  const membri = (id: string) => deAzi.filter((i) => cheie(i) === id);
+  const sessions: Session[] = [...new Set(deAzi.map(cheie))].map((id) => {
+    const m = membri(id);
+    const s = (m.find((i) => i.session?.status === "ACTIVA") ?? m.find((i) => i.session))?.session;
+    const i = m[0];
+    return {
+      id,
+      childName: m.map((x) => x.child_name).join(" + "),
+      groupChildren: i.is_group ? m.map((x) => x.child_name) : undefined,
+      plannedStart: ora(new Date(i.start_planned)),
+      plannedEnd: ora(new Date(i.end_planned)),
+      status: s?.status === "ACTIVA" ? "activ" : s?.end_real || i.status === "EFECTUAT" ? "incheiat" : "programat",
+      isFirstOfDay: !s && deAzi.find((x) => x.child_id === i.child_id)?.id === i.id,
+      isLastOfDay: [...deAzi].reverse().find((x) => x.child_id === i.child_id)?.id === i.id,
+      startedAt: s ? new Date(s.start_real) : undefined,
+      endedAt: s?.end_real ? new Date(s.end_real) : undefined,
+      flagged: s?.status === "NECESITA_VERIFICARE",
+      ...local[id],
+    } as Session;
+  });
+  const upcoming = items
+    .filter((i) => new Date(i.start_planned).toDateString() !== azi)
+    .map((i) => ({
+      id: String(i.id), childName: i.child_name,
+      dayLabel: new Date(i.start_planned).toLocaleDateString("ro-RO", { weekday: "long", day: "numeric", month: "long" }),
+      plannedStart: ora(new Date(i.start_planned)), plannedEnd: ora(new Date(i.end_planned)),
+    }));
 
   const anyActive = sessions.some((s) => s.status === "activ");
   const vizibile = sessions.filter((s) => s.status !== "anulat");
   const pendingSession = sessions.find((s) => s.id === pending?.id);
 
-  function update(id: string, changes: Partial<Session>) {
-    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...changes } : s)));
-  }
+  const post = (path: string, body: object = {}) =>
+    api(path, { method: "POST", body: JSON.stringify(body) }, token);
+  const eroare = (e: unknown) => alert(e instanceof ApiError ? e.message : "Nu mă pot conecta la server.");
 
-  function conflicte(s: Session) {
-    const copii = s.groupChildren ?? [s.childName];
-    return deschiseAltii.filter((o) => copii.includes(o.childName));
-  }
-
-  function handleStart(s: Session) {
-    if (conflicte(s).length > 0) {
-      setPending({ id: s.id, acum: ora(new Date()) });
-      return;
+  async function update(id: string, changes: Partial<Session>) {
+    const m = membri(id);
+    try {
+      if (changes.status === "incheiat") {
+        for (const i of m) if (i.session?.status === "ACTIVA") await post(`/sessions/${i.session.id}/stop`);
+      } else {
+        const ruta = changes.arrivedAt ? "arrived" : "handed-over";
+        for (const i of m) {
+          try {
+            await post(`/children/${i.child_id}/${ruta}`);
+          } catch (e) {
+            if (!(e instanceof ApiError && e.message.startsWith("Deja"))) throw e;
+          }
+        }
+        setLocal((l) => ({ ...l, [id]: { ...l[id], ...changes } }));
+      }
+    } catch (e) {
+      eroare(e);
     }
-    update(s.id, { status: "activ", startedAt: new Date() });
+    await incarca();
   }
 
-  function confirmPreluare(motiv: string) {
-    if (!pendingSession) return;
-    const c = conflicte(pendingSession);
-    const acum = new Date();
-    setExceptii((prev) => [...prev, ...c.map((o) => ({ ...o, closedAt: acum, motiv }))]);
-    setDeschiseAltii((prev) => prev.filter((o) => !c.includes(o)));
-    update(pendingSession.id, { status: "activ", startedAt: acum });
+  async function handleStart(s: Session) {
+    try {
+      await post("/sessions/start", { appointment_id: membri(s.id)[0].id });
+    } catch (e) {
+      const d = e instanceof ApiError ? (e.detail as { code?: string; start_real?: string }) : null;
+      if (d?.code === "SEDINTA_DESCHISA" && d.start_real) {
+        setPending({
+          id: s.id, acum: ora(new Date()),
+          open: [{ childName: s.childName, therapist: "alt terapeut", startedAt: ora(new Date(d.start_real)) } as OpenSession],
+        });
+      } else eroare(e);
+    }
+    await incarca();
+  }
+
+  async function confirmPreluare(motiv: string) {
+    if (!pending) return;
+    try {
+      await post("/sessions/start", { appointment_id: membri(pending.id)[0].id, takeover: true, reason: motiv });
+      setExceptii((prev) => [...prev, ...pending.open.map((o) => ({ ...o, closedAt: new Date(), motiv }))]);
+    } catch (e) {
+      eroare(e);
+    }
     setPending(null);
+    await incarca();
   }
 
   if (!allowed) return null;
@@ -372,7 +453,7 @@ export default function TerapeutPage() {
 
       {pendingSession && pending && (
         <PreluareModal
-          open={conflicte(pendingSession)}
+          open={pending.open}
           acum={pending.acum}
           onCancel={() => setPending(null)}
           onConfirm={confirmPreluare}

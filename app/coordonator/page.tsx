@@ -1,12 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { Activity, CalendarDays, TriangleAlert, Users } from "lucide-react";
 import { PageHero } from "@/components/aat/page-hero";
-import {
-  programariAzi,
-  terapeuti,
-  nrExceptiiInAsteptare,
-  type StatusProgramare,
-} from "@/lib/mock/coordonator";
+import { useDateReale } from "@/lib/date-reale";
+import type { StatusProgramare } from "@/lib/mock/coordonator";
 
 const etichetaStatus: Record<StatusProgramare, string> = {
   programata: "Programată",
@@ -25,6 +23,7 @@ const chipStatus: Record<StatusProgramare, string> = {
 };
 
 export default function PanouCoordonator() {
+  const { programariAzi, terapeuti, nrExceptiiInAsteptare } = useDateReale();
   const active = programariAzi.filter((p) => p.status === "activa").length;
   const disponibili = terapeuti.filter((t) => !t.inSesiune).length;
   const azi = new Date()

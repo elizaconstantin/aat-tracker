@@ -5,9 +5,7 @@ import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { sesiuniActive, terapeuti, programariAzi } from "@/lib/mock/coordonator";
-
-const INCARCAT_LA = Date.now();
+import { useDateReale } from "@/lib/date-reale";
 
 export type FiltruLive = "toate" | "active" | "disponibili";
 
@@ -19,6 +17,7 @@ function formatDurata(ms: number) {
 }
 
 export default function VedereLive({ filtruInitial }: { filtruInitial: FiltruLive }) {
+  const { sesiuniActive, terapeuti, programariAzi } = useDateReale();
   const [filtru, setFiltru] = useState<FiltruLive>(filtruInitial);
   const [disponibiliDeschis, setDisponibiliDeschis] = useState(false);
   const [acum, setAcum] = useState<number | null>(null);
@@ -109,7 +108,7 @@ useEffect(() => {
               <div className="grid gap-4 md:grid-cols-2">
                 {sesiuniActive.map((s) => {
                             const scurs =
-                    acum !== null ? acum - INCARCAT_LA + s.pornitaAcumMin * 60_000 : null;
+                    acum !== null ? acum - s.pornitaLa : null;
                   const procent =
                     scurs !== null ? Math.min(100, (scurs / (s.durataPlanificataMin * 60_000)) * 100) : 0;
                   return (

@@ -16,7 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { exceptii as exceptiiInitiale, type Exceptie } from "@/lib/mock/coordonator";
+import { useDateReale } from "@/lib/date-reale";
+import { type ExceptieReala as Exceptie } from "@/lib/date-reale";
+import { api } from "@/lib/api";
 
 type ExceptieCuStare = Exceptie & {
   stare: "in_asteptare" | "aprobata" | "corectata";
@@ -30,18 +32,27 @@ const etichetaTip = {
 } as const;
 
 export default function Aprobari() {
-  const [lista, setLista] = useState<ExceptieCuStare[]>(
-    exceptiiInitiale.map((e) => ({ ...e, stare: "in_asteptare" }))
-  );
+  const { exceptii, token, reincarca } = useDateReale();
+  const [rezolvate, setRezolvate] = useState<ExceptieCuStare[]>([]);
   const [deCorectat, setDeCorectat] = useState<ExceptieCuStare | null>(null);
   const [oraNoua, setOraNoua] = useState("");
   const [motiv, setMotiv] = useState("");
 
-  const inAsteptare = lista.filter((e) => e.stare === "in_asteptare");
-  const rezolvate = lista.filter((e) => e.stare !== "in_asteptare");
+  const inAsteptare: ExceptieCuStare[] = exceptii.map((e) => ({ ...e, stare: "in_asteptare" }));
+
+  async function trimite(e: ExceptieCuStare, corp: object, rezultat: ExceptieCuStare) {
+    try {
+      await api(`/exceptions/${e.id}/approve`, { method: "POST", body: JSON.stringify(corp) }, token);
+      setRezolvate((l) => [...l, rezultat]);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Nu s-a putut salva.");
+    }
+    await reincarca();
+  }
 
   function aproba(id: string) {
-    setLista((l) => l.map((e) => (e.id === id ? { ...e, stare: "aprobata" } : e)));
+    const e = inAsteptare.find((x) => x.id === id);
+    if (e) trimite(e, {}, { ...e, stare: "aprobata" });
   }
 
   function deschideCorectare(e: ExceptieCuStare) {
@@ -52,13 +63,11 @@ export default function Aprobari() {
 
   function salveazaCorectare() {
     if (!deCorectat || !motiv.trim()) return;
-    setLista((l) =>
-      l.map((e) =>
-        e.id === deCorectat.id
-          ? { ...e, stare: "corectata", stopCorectat: oraNoua, motivCorectie: motiv.trim() }
-          : e
-      )
-    );
+    const final = new Date(deCorectat.endReal ?? Date.now());
+    const [h, m] = oraNoua.split(":").map(Number);
+    final.setHours(h, m, 0, 0);
+    trimite(deCorectat, { end_real: final.toISOString(), note: motiv.trim() },
+      { ...deCorectat, stare: "corectata", stopCorectat: oraNoua, motivCorectie: motiv.trim() });
     setDeCorectat(null);
   }
 
