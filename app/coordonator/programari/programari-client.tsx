@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Ban,
   CalendarCheck,
@@ -24,18 +24,17 @@ import {
 } from "@/components/ui/dialog";
 import { PageHero } from "@/components/aat/page-hero";
 import ImportOrar from "@/components/coordonator/import-orar";
-import {
-  AZI,
-  programari as programariInitiale,
-  terapeuti,
-  type Programare,
-  type StatusProgramare,
-} from "@/lib/mock/coordonator";
+import type { Programare, StatusProgramare } from "@/lib/mock/coordonator";
+import { api } from "@/lib/api";
+import { useUser } from "@/lib/auth";
+
+const AZI = new Date().toLocaleDateString("sv-SE");
+type Api = { id: number; start_planned: string; planned_minutes: number; child_name: string; therapist_name: string; status: string; status_reason: string | null; is_group: boolean; session: { status: string } | null };
+const stari: Record<string, StatusProgramare> = { PLANIFICAT: "programata", EFECTUAT: "finalizata", ANULAT_FAMILIE: "anulata", ABSENT: "absent" };
 
 type ProgramareCuMotiv = Programare & { motiv?: string };
 type Actiune = "anulare" | "absent";
 type Filtru = "toate" | StatusProgramare;
-type LocLiber = { data: string; ora: string };
 
 const etichetaStatus: Record<StatusProgramare, string> = {
   programata: "Programată",
@@ -63,24 +62,6 @@ const filtre: { cheie: Filtru; eticheta: string }[] = [
 ];
 
 const motiveAnulare = ["Anulat de familie", "Anulat de asociație", "Terapeut indisponibil"];
-const tipuriTerapie = ["Terapie individuală", "Logopedie", "Terapie ocupațională", "Terapie de grup"];
-
-const selectClass =
-  "h-10 w-full rounded-[10px] border border-[#D5DCE5] bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
-const inMinute = (ora: string) => {
-  const [h, m] = ora.split(":").map(Number);
-  return h * 60 + m;
-};
-
-const seSuprapun = (a: { ora: string; durataMin: number }, b: { ora: string; durataMin: number }) => {
-  const a0 = inMinute(a.ora);
-  const b0 = inMinute(b.ora);
-  return a0 < b0 + b.durataMin && b0 < a0 + a.durataMin;
-};
-
-const sorteaza = (a: Programare, b: Programare) => (a.data + a.ora).localeCompare(b.data + b.ora);
-
 function mutaZi(zi: string, zile: number) {
   const [a, l, z] = zi.split("-").map(Number);
   const d = new Date(a, l - 1, z + zile);
@@ -92,80 +73,36 @@ function formateazaZi(zi: string) {
   return new Date(a, l - 1, z).toLocaleDateString("ro-RO", { weekday: "long", day: "numeric", month: "long" });
 }
 
-// ---- Căutarea primului loc liber al unui terapeut ----
-// Programul asociației: modifică aici dacă e altul
-const ORA_START = 9 * 60; // 09:00
-const ORA_SFARSIT = 18 * 60; // ședința trebuie să se termine până la 18:00
-const PAS_MIN = 30; // încercăm din jumătate în jumătate de oră
-const ZILE_LUCRU = [1, 2, 3, 4, 5]; // luni–vineri (6 = sâmbătă, 0 = duminică)
-const ZILE_CAUTARE = 60;
-
-const dinMinute = (m: number) =>
-  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-
-function primulLocLiber(
-  lista: Programare[],
-  terapeut: string,
-  durataMin: number,
-  copil: string
-): LocLiber | null {
-  const acum = new Date();
-  const minuteAcum = acum.getHours() * 60 + acum.getMinutes();
-  const copilCautat = copil.trim().toLowerCase();
-
-  for (let i = 0; i < ZILE_CAUTARE; i++) {
-    const zi = mutaZi(AZI, i);
-    const [a, l, z] = zi.split("-").map(Number);
-    if (!ZILE_LUCRU.includes(new Date(a, l - 1, z).getDay())) continue;
-
-    // Ce e deja ocupat în ziua asta pentru terapeut (și pentru copil, dacă e completat)
-    const ocupate = lista.filter(
-      (p) =>
-        p.data === zi &&
-        p.status !== "anulata" &&
-        p.status !== "absent" &&
-        (p.terapeut === terapeut || (copilCautat !== "" && p.copil.toLowerCase() === copilCautat))
-    );
-
-    // Azi căutăm doar de acum înainte
-    const start = i === 0 ? Math.max(ORA_START, Math.ceil(minuteAcum / PAS_MIN) * PAS_MIN) : ORA_START;
-    for (let m = start; m + durataMin <= ORA_SFARSIT; m += PAS_MIN) {
-      const interval = { ora: dinMinute(m), durataMin };
-      if (!ocupate.some((p) => seSuprapun(p, interval))) return { data: zi, ora: interval.ora };
-    }
-  }
-  return null;
-}
-
-export default function ProgramariClient({
-  adaugaInitial,
-  terapeutInitial,
-  oraInitiala,
-  dataInitiala,
-}: {
-  adaugaInitial: boolean;
-  terapeutInitial?: string;
-  oraInitiala?: string;
-  dataInitiala?: string;
-}) {
-  const formularGol = { copil: "", terapeut: "", data: AZI, ora: "", durataMin: 50, tip: tipuriTerapie[0] };
-
-  const [lista, setLista] = useState<ProgramareCuMotiv[]>(() => [...programariInitiale].sort(sorteaza));
+export default function ProgramariClient({ dataInitiala }: { adaugaInitial: boolean; terapeutInitial?: string; oraInitiala?: string; dataInitiala?: string }) {
+  const token = useUser().user?.token;
+  const [lista, setLista] = useState<ProgramareCuMotiv[]>([]);
   const [zi, setZi] = useState(dataInitiala ?? AZI);
   const [filtru, setFiltru] = useState<Filtru>("toate");
   const [tinta, setTinta] = useState<{ p: ProgramareCuMotiv; actiune: Actiune } | null>(null);
   const [motiv, setMotiv] = useState("");
   const [importDeschis, setImportDeschis] = useState(false);
-  // Din link (de ex. butonul „Programează” din Vedere live) formularul se deschide deja completat
-  const [adaugaDeschis, setAdaugaDeschis] = useState(adaugaInitial);
-  const [nou, setNou] = useState({
-    ...formularGol,
-    terapeut: terapeutInitial ?? "",
-    ora: oraInitiala ?? "",
-    data: dataInitiala && dataInitiala >= AZI ? dataInitiala : AZI,
-  });
-  // Primul loc liber găsit pentru terapeutul ales (sau „niciunul”)
-  const [locLiber, setLocLiber] = useState<LocLiber | "niciunul" | null>(null);
+
+  const incarca = useCallback(async () => {
+    if (!token) return;
+    try {
+      const s = await api<{ items: Api[] }>(`/schedule?day=${zi}`, {}, token);
+      setLista(s.items.map((p) => ({
+        id: String(p.id), data: zi, durataMin: p.planned_minutes, copil: p.child_name, terapeut: p.therapist_name,
+        ora: new Date(p.start_planned).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" }),
+        tip: p.is_group ? "Grup" : "Terapie individuală",
+        status: p.session?.status === "ACTIVA" ? "activa" : stari[p.status],
+        motiv: p.status_reason ?? undefined,
+      })));
+    } catch {
+      setLista([]);
+    }
+  }, [token, zi]);
+
+  useEffect(() => {
+    const prima = setTimeout(incarca, 0);
+    const id = setInterval(incarca, 10000);
+    return () => { clearTimeout(prima); clearInterval(id); };
+  }, [incarca]);
 
   const eAzi = zi === AZI;
   const aleZilei = lista.filter((p) => p.data === zi);
@@ -178,67 +115,16 @@ export default function ProgramariClient({
     setMotiv(actiune === "anulare" ? "Anulat de familie" : "");
   }
 
-  function confirma() {
-    if (!tinta || !motiv.trim()) return;
-    const statusNou: StatusProgramare = tinta.actiune === "anulare" ? "anulata" : "absent";
-    setLista((l) => l.map((p) => (p.id === tinta.p.id ? { ...p, status: statusNou, motiv: motiv.trim() } : p)));
-    setTinta(null);
-  }
-
-  // ---- Adăugare programare ----
-  const copiiCunoscuti = Array.from(new Set(lista.map((p) => p.copil))).sort();
-  const ocupateInZiua = lista.filter((p) => p.data === nou.data && p.status !== "anulata" && p.status !== "absent");
-  const conflictTerapeut =
-    nou.terapeut && nou.ora
-      ? ocupateInZiua.find((p) => p.terapeut === nou.terapeut && seSuprapun(p, nou))
-      : undefined;
-  const conflictCopil =
-    nou.copil.trim() && nou.ora
-      ? ocupateInZiua.find((p) => p.copil.toLowerCase() === nou.copil.trim().toLowerCase() && seSuprapun(p, nou))
-      : undefined;
-  const dataInTrecut = nou.data < AZI;
-  const formularValid =
-    nou.copil.trim() !== "" &&
-    nou.terapeut !== "" &&
-    nou.ora !== "" &&
-    nou.durataMin > 0 &&
-    !dataInTrecut &&
-    !conflictCopil;
-
-  function deschideAdauga() {
-    setNou({ ...formularGol, data: zi < AZI ? AZI : zi });
-    setLocLiber(null);
-    setAdaugaDeschis(true);
-  }
-
-  // Când alegi terapeutul, data și ora se completează cu primul lui loc liber
-  function alegeTerapeut(terapeut: string) {
-    if (!terapeut) {
-      setNou({ ...nou, terapeut });
-      setLocLiber(null);
-      return;
+  async function confirma() {
+    if (!tinta || motiv.trim().length < 3) return;
+    const ruta = tinta.actiune === "anulare" ? "cancel" : "absent";
+    try {
+      await api(`/appointments/${tinta.p.id}/${ruta}`, { method: "POST", body: JSON.stringify({ reason: motiv.trim() }) }, token);
+      setTinta(null);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Nu s-a putut salva.");
     }
-    const loc = primulLocLiber(lista, terapeut, nou.durataMin || 50, nou.copil);
-    setNou({ ...nou, terapeut, ...(loc ?? {}) });
-    setLocLiber(loc ?? "niciunul");
-  }
-
-  function salveazaProgramare() {
-    if (!formularValid) return;
-    const programare: ProgramareCuMotiv = {
-      id: `n${Date.now()}`,
-      data: nou.data,
-      ora: nou.ora,
-      durataMin: nou.durataMin,
-      copil: nou.copil.trim(),
-      terapeut: nou.terapeut,
-      tip: nou.tip,
-      status: "programata",
-    };
-    setLista((l) => [...l, programare].sort(sorteaza));
-    setZi(nou.data); // sari pe ziua programării, ca s-o vezi în listă
-    setFiltru("toate");
-    setAdaugaDeschis(false);
+    await incarca();
   }
 
   return (
@@ -256,7 +142,7 @@ export default function ProgramariClient({
             </>
           )
         }
-        subtitlu="Alege ziua, încarcă orarul din Excel sau adaugă programări pentru orice zi viitoare."
+        subtitlu="Alege ziua, încarcă orarul din Excel sau anulează programări."
       />
 
       <main className="mx-auto -mt-20 max-w-[1240px] px-6 pb-14 md:px-10">
@@ -306,13 +192,6 @@ export default function ProgramariClient({
                 className="flex h-12 items-center gap-2 rounded-[10px] border border-[#D5DCE5] bg-white px-[18px] text-sm font-bold uppercase tracking-[0.06em] transition hover:border-primary hover:bg-sky-50"
               >
                 <FileSpreadsheet className="size-[18px]" /> Încarcă orar
-              </button>
-              <button
-                type="button"
-                onClick={deschideAdauga}
-                className="flex h-12 items-center gap-2 rounded-[10px] bg-primary px-5 text-sm font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_20px_rgba(47,127,193,0.32)] transition hover:bg-[#25689F]"
-              >
-                <Plus className="size-[18px]" /> Adaugă programare
               </button>
             </div>
           </div>
@@ -420,172 +299,16 @@ export default function ProgramariClient({
         </section>
       </main>
 
-      {/* Fereastra: adaugă programare */}
-      <Dialog open={adaugaDeschis} onOpenChange={setAdaugaDeschis}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Adaugă programare</DialogTitle>
-            <DialogDescription>
-              Alege terapeutul și completăm noi prima dată liberă. O poți schimba oricând.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="copil" className="text-sm font-medium">
-                Copil <span className="text-rose-600">*</span>
-              </label>
-              <Input
-                id="copil"
-                list="copii-cunoscuti"
-                placeholder="Ex: Matei D."
-                value={nou.copil}
-                onChange={(e) => setNou({ ...nou, copil: e.target.value })}
-              />
-              <datalist id="copii-cunoscuti">
-                {copiiCunoscuti.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="terapeut" className="text-sm font-medium">
-                Terapeut <span className="text-rose-600">*</span>
-              </label>
-              <select
-                id="terapeut"
-                className={selectClass}
-                value={nou.terapeut}
-                onChange={(e) => alegeTerapeut(e.target.value)}
-              >
-                <option value="">Alege terapeutul</option>
-                {terapeuti.map((t) => (
-                  <option key={t.id} value={t.nume}>
-                    {t.nume}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="data" className="text-sm font-medium">
-                  Data <span className="text-rose-600">*</span>
-                </label>
-                <Input
-                  id="data"
-                  type="date"
-                  min={AZI}
-                  value={nou.data}
-                  onChange={(e) => setNou({ ...nou, data: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="ora" className="text-sm font-medium">
-                  Ora <span className="text-rose-600">*</span>
-                </label>
-                <Input id="ora" type="time" value={nou.ora} onChange={(e) => setNou({ ...nou, ora: e.target.value })} />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="durata" className="text-sm font-medium">
-                  Durata (min)
-                </label>
-                <Input
-                  id="durata"
-                  type="number"
-                  min={10}
-                  step={5}
-                  value={nou.durataMin}
-                  onChange={(e) => setNou({ ...nou, durataMin: Number(e.target.value) })}
-                />
-              </div>
-            </div>
-
-            {/* Ce a găsit căutarea automată */}
-            {locLiber === "niciunul" && nou.terapeut && (
-              <div className="flex gap-2 rounded-lg bg-orange-50 p-3 text-sm text-brand-orange-dark">
-                <TriangleAlert className="size-4 shrink-0" />
-                {nou.terapeut} nu are niciun loc liber în următoarele {ZILE_CAUTARE} de zile.
-              </div>
-            )}
-            {locLiber && locLiber !== "niciunul" && nou.terapeut && (
-              <div className="flex gap-2 rounded-lg bg-sky-50 p-3 text-sm text-[#22679F]">
-                <CalendarCheck className="size-4 shrink-0" />
-                <span>
-                  Prima dată liberă:{" "}
-                  <b>
-                    {locLiber.data === AZI ? "azi" : formateazaZi(locLiber.data)}, la {locLiber.ora}
-                  </b>
-                  . Poți schimba data sau ora dacă vrei alt interval.
-                </span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="tip" className="text-sm font-medium">
-                Tip terapie
-              </label>
-              <select
-                id="tip"
-                className={selectClass}
-                value={nou.tip}
-                onChange={(e) => setNou({ ...nou, tip: e.target.value })}
-              >
-                {tipuriTerapie.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {dataInTrecut && (
-              <div className="flex gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                <TriangleAlert className="size-4 shrink-0" />
-                Nu poți adăuga programări în trecut.
-              </div>
-            )}
-            {conflictCopil && (
-              <div className="flex gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                <TriangleAlert className="size-4 shrink-0" />
-                {conflictCopil.copil} are deja o programare la {conflictCopil.ora} cu {conflictCopil.terapeut}.
-              </div>
-            )}
-            {conflictTerapeut && !conflictCopil && (
-              <div className="flex gap-2 rounded-lg bg-orange-50 p-3 text-sm text-brand-orange-dark">
-                <TriangleAlert className="size-4 shrink-0" />
-                {conflictTerapeut.terapeut} are deja o programare la {conflictTerapeut.ora} ({conflictTerapeut.copil}).
-                Continuă doar dacă e o ședință de grup aprobată.
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAdaugaDeschis(false)}>
-              Renunță
-            </Button>
-            <Button onClick={salveazaProgramare} disabled={!formularValid}>
-              Salvează programarea
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Fereastra: import orar din Excel */}
       <Dialog open={importDeschis} onOpenChange={setImportDeschis}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Încarcă orar din Excel</DialogTitle>
-            <DialogDescription>Rândurile valide se adaugă în orar. Cele cu erori nu se importă.</DialogDescription>
+            <DialogDescription>Fișierul se verifică întâi; se salvează doar după confirmare.</DialogDescription>
           </DialogHeader>
           <ImportOrar
-            existente={lista}
-            dataImplicita={zi < AZI ? AZI : zi}
-            onImport={(noi) => {
-              setLista((l) => [...l, ...noi].sort(sorteaza));
-              setImportDeschis(false);
-            }}
+            zi={zi}
+            onGata={(ziua) => { setImportDeschis(false); setZi(ziua); }}
             onRenunta={() => setImportDeschis(false)}
           />
         </DialogContent>

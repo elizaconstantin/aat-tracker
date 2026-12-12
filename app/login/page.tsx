@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CircleCheck, Eye, EyeOff, Info, Lock, Mail, ShieldCheck } from "lucide-react";
+import { ApiError } from "@/lib/api";
 import { login, homeFor, roleLabel, useUser, DEMO_USERS } from "@/lib/auth";
 
 export default function LoginPage() {
@@ -19,16 +20,22 @@ export default function LoginPage() {
     if (ready && user) router.replace(homeFor[user.role]);
   }, [ready, user, router]);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
     if (!email || !password) {
       setError("Completează emailul și parola.");
       return;
     }
-    const u = login(email, password);
-    if (!u) {
-      setError("Email sau parolă greșită.");
+    let u;
+    try {
+      u = await login(email, password);
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 401
+          ? "Email sau parolă greșită."
+          : "Nu mă pot conecta la server."
+      );
       return;
     }
     router.replace(homeFor[u.role]);
@@ -144,7 +151,7 @@ export default function LoginPage() {
               </form>
 
               <div className="mt-6 border-t border-slate-200 pt-4">
-                <p className="mb-2 text-center text-xs text-slate-500">Conturi de test · parola demo123</p>
+                <p className="mb-2 text-center text-xs text-slate-500">Conturi de test · parola parola123</p>
                 <div className="grid grid-cols-2 gap-2">
                   {DEMO_USERS.map((u) => (
                     <button
@@ -152,7 +159,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => {
                         setEmail(u.email);
-                        setPassword("demo123");
+                        setPassword("parola123");
                         setError("");
                       }}
                       className="rounded-lg bg-slate-100 px-2 py-1.5 text-left text-xs hover:bg-slate-200"

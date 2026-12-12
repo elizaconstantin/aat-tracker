@@ -1,18 +1,17 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
 
 export type Role = "terapeut" | "coordonator" | "conducere";
-export type User = { email: string; name: string; role: Role };
+export type User = { email: string; name: string; role: Role; token: string };
 
-// Conturi de test – se înlocuiesc cu backend-ul mai târziu
-const USERS: (User & { password: string })[] = [
-  { email: "terapeut@aat.ro", password: "demo123", name: "Ana Pop", role: "terapeut" },
-  { email: "terapeut2@aat.ro", password: "demo123", name: "Mihai Ionescu", role: "terapeut" },
-  { email: "coordonator@aat.ro", password: "demo123", name: "Ioana Marin", role: "coordonator" },
-  { email: "conducere@aat.ro", password: "demo123", name: "Dan Rusu", role: "conducere" },
+// Conturile din seed.py (backend); parola: parola123
+export const DEMO_USERS: { email: string; name: string; role: Role }[] = [
+  { email: "terapeut1@aat.ro", name: "Ana Terapeut", role: "terapeut" },
+  { email: "terapeut2@aat.ro", name: "Bogdan Terapeut", role: "terapeut" },
+  { email: "coordonator@aat.ro", name: "Maria Coordonator", role: "coordonator" },
+  { email: "conducere@aat.ro", name: "Ion Conducere", role: "conducere" },
 ];
-
-export const DEMO_USERS: User[] = USERS.map(({ email, name, role }) => ({ email, name, role }));
 
 export const homeFor: Record<Role, string> = {
   terapeut: "/terapeut",
@@ -29,12 +28,18 @@ export const roleLabel: Record<Role, string> = {
 const KEY = "aat-user";
 const EVENT = "aat-auth";
 
-export function login(email: string, password: string): User | null {
-  const found = USERS.find(
-    (u) => u.email === email.trim().toLowerCase() && u.password === password
-  );
-  if (!found) return null;
-  const user: User = { email: found.email, name: found.name, role: found.role };
+export async function login(email: string, password: string): Promise<User> {
+  const { access_token } = await api<{ access_token: string }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+  });
+  const me = await api<{ email: string; full_name?: string; role: string }>("/me", {}, access_token);
+  const user: User = {
+    email: me.email,
+    name: me.full_name ?? me.email,
+    role: me.role.toLowerCase() as Role,
+    token: access_token,
+  };
   localStorage.setItem(KEY, JSON.stringify(user));
   window.dispatchEvent(new Event(EVENT));
   return user;
@@ -60,7 +65,9 @@ const noSubscribe = () => () => {};
 export function useUser() {
   const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(KEY), () => null);
   const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
-  const user = raw ? (JSON.parse(raw) as User) : null;
+  const stored = raw ? (JSON.parse(raw) as User) : null;
+  // conturile vechi, de test, nu au token → trebuie login din nou
+  const user = stored?.token ? stored : null;
   return { user, ready };
 }
 
