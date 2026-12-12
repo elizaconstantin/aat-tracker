@@ -1,245 +1,216 @@
 "use client";
 
-import { useState } from "react";
-import {
-  Ban,
-  CalendarCheck,
-  ChevronLeft,
-  ChevronRight,
-  FileSpreadsheet,
-  Plus,
-  TriangleAlert,
-  UserX,
-} from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { Ban, ChevronLeft, ChevronRight, Clock4, FileSpreadsheet, Pencil, Plus, TriangleAlert, UserX } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHero } from "@/components/aat/page-hero";
 import ImportOrar from "@/components/coordonator/import-orar";
-import {
-  AZI,
-  programari as programariInitiale,
-  terapeuti,
-  type Programare,
-  type StatusProgramare,
-} from "@/lib/mock/coordonator";
+import { ApiError, api, errorMessage, patch, post } from "@/lib/api";
+import { useUser } from "@/lib/auth";
+import { dataLunga, interval, laData, mutaZi, oraIso, ziIso } from "@/lib/format";
+import { chipStatus, etichetaStatus, motivAnulare, statusProgramare, type StatusProgramare } from "@/lib/status";
+import type { CopilApi, MutarePlan, OrarApi, ProgramareApi, TerapeutApi } from "@/lib/types";
 
-type ProgramareCuMotiv = Programare & { motiv?: string };
-type Actiune = "anulare" | "absent";
 type Filtru = "toate" | StatusProgramare;
-type LocLiber = { data: string; ora: string };
-
-const etichetaStatus: Record<StatusProgramare, string> = {
-  programata: "Programată",
-  activa: "● Activă",
-  finalizata: "Finalizată",
-  anulata: "Anulată",
-  absent: "Absent",
-};
-
-const chipStatus: Record<StatusProgramare, string> = {
-  programata: "bg-slate-100 text-slate-700",
-  activa: "bg-sky-50 text-[#22679F]",
-  finalizata: "bg-emerald-50 text-emerald-700",
-  anulata: "bg-red-50 text-red-700",
-  absent: "bg-red-50 text-red-700",
-};
+type Dialoguri =
+  | { tip: "adauga" }
+  | { tip: "modifica"; p: ProgramareApi }
+  | { tip: "anulare"; p: ProgramareApi }
+  | { tip: "absent"; p: ProgramareApi }
+  | { tip: "plecare"; p: ProgramareApi }
+  | null;
 
 const filtre: { cheie: Filtru; eticheta: string }[] = [
   { cheie: "toate", eticheta: "Toate" },
   { cheie: "programata", eticheta: "Programate" },
   { cheie: "activa", eticheta: "Active" },
   { cheie: "finalizata", eticheta: "Finalizate" },
+  { cheie: "de_verificat", eticheta: "De verificat" },
   { cheie: "anulata", eticheta: "Anulate" },
   { cheie: "absent", eticheta: "Absențe" },
 ];
 
-const motiveAnulare = ["Anulat de familie", "Anulat de asociație", "Terapeut indisponibil"];
-const tipuriTerapie = ["Terapie individuală", "Logopedie", "Terapie ocupațională", "Terapie de grup"];
-
 const selectClass =
   "h-10 w-full rounded-[10px] border border-[#D5DCE5] bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-const inMinute = (ora: string) => {
-  const [h, m] = ora.split(":").map(Number);
-  return h * 60 + m;
-};
-
-const seSuprapun = (a: { ora: string; durataMin: number }, b: { ora: string; durataMin: number }) => {
-  const a0 = inMinute(a.ora);
-  const b0 = inMinute(b.ora);
-  return a0 < b0 + b.durataMin && b0 < a0 + a.durataMin;
-};
-
-const sorteaza = (a: Programare, b: Programare) => (a.data + a.ora).localeCompare(b.data + b.ora);
-
-function mutaZi(zi: string, zile: number) {
-  const [a, l, z] = zi.split("-").map(Number);
-  const d = new Date(a, l - 1, z + zile);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function Probleme({ lista }: { lista: string[] }) {
+  if (!lista.length) return null;
+  return (
+    <ul className="space-y-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+      {lista.map((p) => (
+        <li key={p}>• {p}</li>
+      ))}
+    </ul>
+  );
 }
 
-function formateazaZi(zi: string) {
-  const [a, l, z] = zi.split("-").map(Number);
-  return new Date(a, l - 1, z).toLocaleDateString("ro-RO", { weekday: "long", day: "numeric", month: "long" });
-}
-
-// ---- Căutarea primului loc liber al unui terapeut ----
-// Programul asociației: modifică aici dacă e altul
-const ORA_START = 9 * 60; // 09:00
-const ORA_SFARSIT = 18 * 60; // ședința trebuie să se termine până la 18:00
-const PAS_MIN = 30; // încercăm din jumătate în jumătate de oră
-const ZILE_LUCRU = [1, 2, 3, 4, 5]; // luni–vineri (6 = sâmbătă, 0 = duminică)
-const ZILE_CAUTARE = 60;
-
-const dinMinute = (m: number) =>
-  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-
-function primulLocLiber(
-  lista: Programare[],
-  terapeut: string,
-  durataMin: number,
-  copil: string
-): LocLiber | null {
-  const acum = new Date();
-  const minuteAcum = acum.getHours() * 60 + acum.getMinutes();
-  const copilCautat = copil.trim().toLowerCase();
-
-  for (let i = 0; i < ZILE_CAUTARE; i++) {
-    const zi = mutaZi(AZI, i);
-    const [a, l, z] = zi.split("-").map(Number);
-    if (!ZILE_LUCRU.includes(new Date(a, l - 1, z).getDay())) continue;
-
-    // Ce e deja ocupat în ziua asta pentru terapeut (și pentru copil, dacă e completat)
-    const ocupate = lista.filter(
-      (p) =>
-        p.data === zi &&
-        p.status !== "anulata" &&
-        p.status !== "absent" &&
-        (p.terapeut === terapeut || (copilCautat !== "" && p.copil.toLowerCase() === copilCautat))
-    );
-
-    // Azi căutăm doar de acum înainte
-    const start = i === 0 ? Math.max(ORA_START, Math.ceil(minuteAcum / PAS_MIN) * PAS_MIN) : ORA_START;
-    for (let m = start; m + durataMin <= ORA_SFARSIT; m += PAS_MIN) {
-      const interval = { ora: dinMinute(m), durataMin };
-      if (!ocupate.some((p) => seSuprapun(p, interval))) return { data: zi, ora: interval.ora };
-    }
-  }
-  return null;
-}
-
-export default function ProgramariClient({
-  adaugaInitial,
-  terapeutInitial,
-  oraInitiala,
-  dataInitiala,
-}: {
-  adaugaInitial: boolean;
-  terapeutInitial?: string;
-  oraInitiala?: string;
-  dataInitiala?: string;
-}) {
-  const formularGol = { copil: "", terapeut: "", data: AZI, ora: "", durataMin: 50, tip: tipuriTerapie[0] };
-
-  const [lista, setLista] = useState<ProgramareCuMotiv[]>(() => [...programariInitiale].sort(sorteaza));
-  const [zi, setZi] = useState(dataInitiala ?? AZI);
+export default function ProgramariClient({ dataInitiala, adaugaInitial }: { dataInitiala?: string; adaugaInitial?: boolean }) {
+  const token = useUser().user?.token;
+  const [azi] = useState(() => ziIso());
+  const [zi, setZi] = useState(dataInitiala ?? azi);
+  const [lista, setLista] = useState<ProgramareApi[]>([]);
+  const [probleme, setProbleme] = useState<MutarePlan[]>([]);
+  const [copii, setCopii] = useState<CopilApi[]>([]);
+  const [terapeuti, setTerapeuti] = useState<TerapeutApi[]>([]);
   const [filtru, setFiltru] = useState<Filtru>("toate");
-  const [tinta, setTinta] = useState<{ p: ProgramareCuMotiv; actiune: Actiune } | null>(null);
-  const [motiv, setMotiv] = useState("");
+  const [dialog, setDialog] = useState<Dialoguri>(adaugaInitial ? { tip: "adauga" } : null);
   const [importDeschis, setImportDeschis] = useState(false);
-  // Din link (de ex. butonul „Programează” din Vedere live) formularul se deschide deja completat
-  const [adaugaDeschis, setAdaugaDeschis] = useState(adaugaInitial);
-  const [nou, setNou] = useState({
-    ...formularGol,
-    terapeut: terapeutInitial ?? "",
-    ora: oraInitiala ?? "",
-    data: dataInitiala && dataInitiala >= AZI ? dataInitiala : AZI,
-  });
-  // Primul loc liber găsit pentru terapeutul ales (sau „niciunul”)
-  const [locLiber, setLocLiber] = useState<LocLiber | "niciunul" | null>(null);
 
-  const eAzi = zi === AZI;
-  const aleZilei = lista.filter((p) => p.data === zi);
-  const numar = (f: Filtru) => (f === "toate" ? aleZilei.length : aleZilei.filter((p) => p.status === f).length);
-  const vizibile = filtru === "toate" ? aleZilei : aleZilei.filter((p) => p.status === filtru);
+  // câmpurile formularelor
+  const [copiiAlesi, setCopiiAlesi] = useState<number[]>([]);
+  const [terapeut, setTerapeut] = useState<number | "">("");
+  const [data, setData] = useState(zi);
+  const [ora1, setOra1] = useState("09:00");
+  const [ora2, setOra2] = useState("10:00");
+  const [motiv, setMotiv] = useState("");
+  const [cine, setCine] = useState<"familie" | "asociatie">("familie");
+  const [totGrupul, setTotGrupul] = useState(true);
+  const [erori, setErori] = useState<string[]>([]);
+  const [trimit, setTrimit] = useState(false);
 
-  // ---- Anulare / absență ----
-  function deschide(p: ProgramareCuMotiv, actiune: Actiune) {
-    setTinta({ p, actiune });
-    setMotiv(actiune === "anulare" ? "Anulat de familie" : "");
+  const incarca = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [s, pr] = await Promise.all([
+        api<OrarApi>(`/schedule?day=${zi}`, {}, token),
+        api<MutarePlan[]>(`/planner/problems?date_from=${zi}&date_to=${zi}`, {}, token),
+      ]);
+      setLista(s.items);
+      setProbleme(pr);
+    } catch (e) {
+      toast.error(errorMessage(e), { id: "programari" });
+    }
+  }, [token, zi]);
+
+  useEffect(() => {
+    const prima = setTimeout(incarca, 0);
+    const id = setInterval(incarca, 15000);
+    return () => {
+      clearTimeout(prima);
+      clearInterval(id);
+    };
+  }, [incarca]);
+
+  useEffect(() => {
+    if (!token) return;
+    Promise.all([api<CopilApi[]>("/children", {}, token), api<TerapeutApi[]>("/therapists", {}, token)])
+      .then(([c, t]) => {
+        setCopii(c.filter((x) => x.is_active));
+        setTerapeuti(t.filter((x) => x.is_active));
+      })
+      .catch(() => {});
+  }, [token]);
+
+  const eAzi = zi === azi;
+  const statusuri = lista.map((p) => ({ p, st: statusProgramare(p) }));
+  const numar = (f: Filtru) => (f === "toate" ? lista.length : statusuri.filter((x) => x.st === f).length);
+  const vizibile = filtru === "toate" ? statusuri : statusuri.filter((x) => x.st === filtru);
+
+  function deschide(d: NonNullable<Dialoguri>) {
+    setErori([]);
+    setTrimit(false);
+    if (d.tip === "adauga") {
+      setCopiiAlesi([]);
+      setTerapeut("");
+      setData(zi);
+      setOra1("09:00");
+      setOra2("10:00");
+      setMotiv("");
+    } else {
+      const p = d.p;
+      setTerapeut(p.therapist_id);
+      setData(ziIso(p.start_planned));
+      setOra1(oraIso(p.start_planned));
+      setOra2(d.tip === "plecare" ? oraIso(new Date()) : oraIso(p.end_planned));
+      setMotiv(d.tip === "anulare" ? "Anulat de familie" : "");
+      setCine("familie");
+      setTotGrupul(true);
+    }
+    setDialog(d);
+  }
+
+  async function executa(fn: () => Promise<unknown>, mesaj: string) {
+    setTrimit(true);
+    setErori([]);
+    try {
+      await fn();
+      toast.success(mesaj);
+      setDialog(null);
+      await incarca();
+    } catch (e) {
+      setErori(e instanceof ApiError && e.problems.length ? e.problems : [errorMessage(e)]);
+    } finally {
+      setTrimit(false);
+    }
   }
 
   function confirma() {
-    if (!tinta || !motiv.trim()) return;
-    const statusNou: StatusProgramare = tinta.actiune === "anulare" ? "anulata" : "absent";
-    setLista((l) => l.map((p) => (p.id === tinta.p.id ? { ...p, status: statusNou, motiv: motiv.trim() } : p)));
-    setTinta(null);
-  }
-
-  // ---- Adăugare programare ----
-  const copiiCunoscuti = Array.from(new Set(lista.map((p) => p.copil))).sort();
-  const ocupateInZiua = lista.filter((p) => p.data === nou.data && p.status !== "anulata" && p.status !== "absent");
-  const conflictTerapeut =
-    nou.terapeut && nou.ora
-      ? ocupateInZiua.find((p) => p.terapeut === nou.terapeut && seSuprapun(p, nou))
-      : undefined;
-  const conflictCopil =
-    nou.copil.trim() && nou.ora
-      ? ocupateInZiua.find((p) => p.copil.toLowerCase() === nou.copil.trim().toLowerCase() && seSuprapun(p, nou))
-      : undefined;
-  const dataInTrecut = nou.data < AZI;
-  const formularValid =
-    nou.copil.trim() !== "" &&
-    nou.terapeut !== "" &&
-    nou.ora !== "" &&
-    nou.durataMin > 0 &&
-    !dataInTrecut &&
-    !conflictCopil;
-
-  function deschideAdauga() {
-    setNou({ ...formularGol, data: zi < AZI ? AZI : zi });
-    setLocLiber(null);
-    setAdaugaDeschis(true);
-  }
-
-  // Când alegi terapeutul, data și ora se completează cu primul lui loc liber
-  function alegeTerapeut(terapeut: string) {
-    if (!terapeut) {
-      setNou({ ...nou, terapeut });
-      setLocLiber(null);
-      return;
+    if (!dialog) return;
+    if (dialog.tip === "adauga") {
+      return executa(
+        () =>
+          post(
+            "/appointments",
+            {
+              child_ids: copiiAlesi,
+              therapist_id: terapeut,
+              start_planned: laData(data, ora1),
+              end_planned: laData(data, ora2),
+              reason: motiv.trim() || null,
+            },
+            token
+          ),
+        copiiAlesi.length > 1 ? "Ședința de grup a fost programată." : "Programarea a fost adăugată."
+      );
     }
-    const loc = primulLocLiber(lista, terapeut, nou.durataMin || 50, nou.copil);
-    setNou({ ...nou, terapeut, ...(loc ?? {}) });
-    setLocLiber(loc ?? "niciunul");
+    const p = dialog.p;
+    if (dialog.tip === "modifica") {
+      return executa(
+        () =>
+          patch(
+            `/appointments/${p.id}`,
+            {
+              therapist_id: terapeut || null,
+              start_planned: laData(data, ora1),
+              end_planned: laData(data, ora2),
+              reason: motiv.trim(),
+              whole_group: totGrupul,
+            },
+            token
+          ),
+        "Programarea a fost modificată. Programarea inițială rămâne în istoric."
+      );
+    }
+    if (dialog.tip === "anulare")
+      return executa(() => post(`/appointments/${p.id}/cancel`, { reason: motiv.trim(), by: cine }, token), "Programarea a fost anulată.");
+    if (dialog.tip === "absent")
+      return executa(() => post(`/appointments/${p.id}/absent`, { reason: motiv.trim() }, token), "Absența a fost marcată.");
+    if (dialog.tip === "plecare")
+      return executa(
+        () => post("/appointments/early-leave", { child_id: p.child_id, leave_at: laData(data, ora2), reason: motiv.trim() }, token),
+        "Programul copilului a fost ajustat."
+      );
   }
 
-  function salveazaProgramare() {
-    if (!formularValid) return;
-    const programare: ProgramareCuMotiv = {
-      id: `n${Date.now()}`,
-      data: nou.data,
-      ora: nou.ora,
-      durataMin: nou.durataMin,
-      copil: nou.copil.trim(),
-      terapeut: nou.terapeut,
-      tip: nou.tip,
-      status: "programata",
-    };
-    setLista((l) => [...l, programare].sort(sorteaza));
-    setZi(nou.data); // sari pe ziua programării, ca s-o vezi în listă
-    setFiltru("toate");
-    setAdaugaDeschis(false);
-  }
+  const motivObligatoriu = dialog?.tip !== "adauga";
+  const poateConfirma =
+    !trimit &&
+    (!motivObligatoriu || motiv.trim().length >= 3) &&
+    (dialog?.tip !== "adauga" || (copiiAlesi.length > 0 && terapeut !== "" && ora1 < ora2)) &&
+    (dialog?.tip !== "modifica" || ora1 < ora2);
+
+  const titluDialog: Record<NonNullable<Dialoguri>["tip"], string> = {
+    adauga: "Programare nouă",
+    modifica: "Modifică programarea",
+    anulare: "Anulează programarea",
+    absent: "Marchează absența",
+    plecare: "Copilul pleacă mai devreme",
+  };
 
   return (
     <>
@@ -252,15 +223,14 @@ export default function ProgramariClient({
             </>
           ) : (
             <>
-              Orarul pentru <span className="text-brand-orange">{formateazaZi(zi)}</span>
+              Orarul pentru <span className="text-brand-orange">{dataLunga(zi)}</span>
             </>
           )
         }
-        subtitlu="Alege ziua, încarcă orarul din Excel sau adaugă programări pentru orice zi viitoare."
+        subtitlu="Încarcă orarul din Excel, adaugă sau mută programări, marchează anulări și absențe. Istoricul se păstrează."
       />
 
       <main className="mx-auto -mt-20 max-w-[1240px] px-6 pb-14 md:px-10">
-        {/* Cardul cu ziua, butoanele și filtrele */}
         <section className="rounded-2xl border-t-[6px] border-brand-orange bg-white px-7 py-6 shadow-[0_16px_40px_rgba(18,26,46,0.12)]">
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
             <div className="flex flex-col gap-2">
@@ -291,7 +261,7 @@ export default function ProgramariClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setZi(AZI)}
+                  onClick={() => setZi(azi)}
                   disabled={eAzi}
                   className="h-10 rounded-[10px] px-3 text-sm font-semibold text-primary transition hover:bg-sky-50 disabled:text-slate-400 disabled:hover:bg-transparent"
                 >
@@ -309,8 +279,8 @@ export default function ProgramariClient({
               </button>
               <button
                 type="button"
-                onClick={deschideAdauga}
-                className="flex h-12 items-center gap-2 rounded-[10px] bg-primary px-5 text-sm font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_20px_rgba(47,127,193,0.32)] transition hover:bg-[#25689F]"
+                onClick={() => deschide({ tip: "adauga" })}
+                className="flex h-12 items-center gap-2 rounded-[10px] bg-primary px-[18px] text-sm font-bold uppercase tracking-[0.06em] text-white transition hover:bg-[#22679F]"
               >
                 <Plus className="size-[18px]" /> Adaugă programare
               </button>
@@ -319,11 +289,7 @@ export default function ProgramariClient({
 
           <div className="mt-5 flex flex-col gap-2">
             <span className="text-xs font-bold tracking-[0.12em] text-slate-600">STATUS</span>
-            <div
-              role="group"
-              aria-label="Filtru după status"
-              className="flex w-fit flex-wrap gap-0.5 rounded-xl bg-[#EEF1F5] p-1"
-            >
+            <div role="group" aria-label="Filtru după status" className="flex w-fit flex-wrap gap-0.5 rounded-xl bg-[#EEF1F5] p-1">
               {filtre.map((f) => {
                 const activ = filtru === f.cheie;
                 return (
@@ -333,9 +299,7 @@ export default function ProgramariClient({
                     aria-pressed={activ}
                     onClick={() => setFiltru(f.cheie)}
                     className={`h-10 rounded-[9px] px-4 text-sm transition ${
-                      activ
-                        ? "bg-primary font-bold text-white"
-                        : "font-semibold text-slate-600 hover:bg-[#E1E7EF] hover:text-navy"
+                      activ ? "bg-primary font-bold text-white" : "font-semibold text-slate-600 hover:bg-[#E1E7EF] hover:text-navy"
                     }`}
                   >
                     {f.eticheta} <span className={activ ? "opacity-75" : "text-slate-400"}>{numar(f.cheie)}</span>
@@ -346,7 +310,16 @@ export default function ProgramariClient({
           </div>
         </section>
 
-        {/* Tabelul programărilor din ziua aleasă */}
+        {probleme.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+            <TriangleAlert className="size-4" />
+            {probleme.length} programări din această zi încalcă regulile de orar (concediu, blocaj, disponibilitate).
+            <Link href="/coordonator/planificare" className="font-bold underline">
+              Rezolvă în Planificare →
+            </Link>
+          </div>
+        )}
+
         <section className="mt-6 overflow-hidden rounded-2xl border border-[#E3E8EF] bg-white">
           {vizibile.length === 0 ? (
             <p className="px-6 py-12 text-center text-slate-500">
@@ -354,65 +327,76 @@ export default function ProgramariClient({
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-[15px]">
+              <table className="w-full min-w-[1100px] text-[15px]">
                 <thead>
                   <tr className="border-b border-[#E3E8EF] bg-[#F7F9FB] text-left text-xs font-bold tracking-[0.12em] text-slate-500">
-                    <th className="w-[10%] px-6 py-3.5">ORA</th>
-                    <th className="w-[15%] px-3 py-3.5">COPIL</th>
-                    <th className="w-[16%] px-3 py-3.5">TERAPEUT</th>
-                    <th className="w-[18%] px-3 py-3.5">TIP</th>
-                    <th className="w-[21%] px-3 py-3.5">STATUS</th>
-                    <th className="w-[20%] px-3 py-3.5 pr-6 text-right">ACȚIUNI</th>
+                    <th className="w-[14%] px-6 py-3.5">ORA</th>
+                    <th className="w-[9%] px-3 py-3.5">COPIL</th>
+                    <th className="w-[9%] px-3 py-3.5">TERAPEUT</th>
+                    <th className="w-[13%] px-3 py-3.5">TIP</th>
+                    <th className="w-[20%] px-3 py-3.5">STATUS</th>
+                    <th className="w-[35%] px-3 py-3.5 pr-6 text-right">ACȚIUNI</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF1F5]">
-                  {vizibile.map((p) => {
-                    const stins = p.status === "anulata";
-                    return (
-                      <tr key={p.id} className={`transition hover:bg-[#F2F8FD] ${stins ? "text-slate-400" : ""}`}>
-                        <td className="px-6 py-4">
-                          <div className="font-semibold tabular-nums">{p.ora}</div>
-                          <div className="text-xs text-slate-500">{p.durataMin} min</div>
-                        </td>
-                        <td className="px-3 py-4 font-bold">{p.copil}</td>
-                        <td className="px-3 py-4">{p.terapeut}</td>
-                        <td className="px-3 py-4 text-slate-500">{p.tip}</td>
-                        <td className="px-3 py-4">
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className={`rounded-full px-3 py-1 text-[13px] font-bold ${chipStatus[p.status]}`}>
-                              {etichetaStatus[p.status]}
-                            </span>
-                            {p.deAprobat && (
-                              <span className="rounded-full bg-orange-50 px-3 py-1 text-[13px] font-bold text-brand-orange-dark">
-                                De aprobat
-                              </span>
-                            )}
+                  {vizibile.map(({ p, st }) => (
+                    <tr key={p.id} className={`align-top transition hover:bg-[#F2F8FD] ${st === "anulata" ? "text-slate-400" : ""}`}>
+                      <td className="px-6 py-4">
+                        <div className="font-semibold tabular-nums">{interval(p.start_planned, p.end_planned)}</div>
+                        <div className="text-xs text-slate-500">{p.planned_minutes} min planificat</div>
+                        {p.rescheduled && (
+                          <div className="mt-1 text-xs text-slate-500">
+                            Inițial {interval(p.original_start_planned, p.original_end_planned)}
+                            {p.original_therapist_name ? ` · ${p.original_therapist_name}` : ""}
                           </div>
-                          {p.motiv && <div className="mt-1.5 text-xs text-slate-500">Motiv: „{p.motiv}”</div>}
-                        </td>
-                        <td className="px-3 py-4 pr-6">
-                          {p.status === "programata" && (
-                            <div className="flex justify-end gap-2">
+                        )}
+                      </td>
+                      <td className="px-3 py-4 font-bold">{p.child_name}</td>
+                      <td className="px-3 py-4">{p.therapist_name}</td>
+                      <td className="px-3 py-4 text-slate-500">{p.is_group ? `Grup (${p.group_children.join(" + ")})` : "Individuală"}</td>
+                      <td className="px-3 py-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span className={`rounded-full px-3 py-1 text-[13px] font-bold ${chipStatus[st]}`}>{etichetaStatus[st]}</span>
+                        </div>
+                        {p.session && p.session.status !== "ANULATA" && (
+                          <div className="mt-1.5 text-xs text-slate-600">
+                            Real {interval(p.session.start_real, p.session.end_real)}
+                            {p.session.real_minutes != null && ` · ${p.session.real_minutes} min`}
+                          </div>
+                        )}
+                        {p.session?.pending_review.length ? (
+                          <div className="mt-1 text-xs text-brand-orange-dark">De aprobat: {p.session.pending_review.join(", ")}</div>
+                        ) : null}
+                        {(motivAnulare(p) || p.status_reason) && (
+                          <div className="mt-1.5 text-xs text-slate-500">
+                            {motivAnulare(p) && <b>{motivAnulare(p)}. </b>}
+                            {p.status_reason && `„${p.status_reason}”`}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-4 pr-6">
+                        {st === "programata" && !p.session && (
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {[
+                              { tip: "modifica" as const, t: "Modifică", I: Pencil },
+                              { tip: "anulare" as const, t: "Anulează", I: Ban },
+                              { tip: "absent" as const, t: "Absent", I: UserX },
+                              { tip: "plecare" as const, t: "Pleacă mai devreme", I: Clock4 },
+                            ].map(({ tip, t, I }) => (
                               <button
+                                key={tip}
                                 type="button"
-                                onClick={() => deschide(p, "anulare")}
+                                onClick={() => deschide({ tip, p })}
                                 className="flex h-9 items-center gap-1.5 rounded-lg border border-[#D5DCE5] bg-white px-3 text-[13px] font-semibold transition hover:border-primary hover:bg-sky-50"
                               >
-                                <Ban className="size-4" /> Anulează
+                                <I className="size-4" /> {t}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => deschide(p, "absent")}
-                                className="flex h-9 items-center gap-1.5 rounded-lg border border-[#D5DCE5] bg-white px-3 text-[13px] font-semibold transition hover:border-primary hover:bg-sky-50"
-                              >
-                                <UserX className="size-4" /> Absent
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -420,232 +404,169 @@ export default function ProgramariClient({
         </section>
       </main>
 
-      {/* Fereastra: adaugă programare */}
-      <Dialog open={adaugaDeschis} onOpenChange={setAdaugaDeschis}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Adaugă programare</DialogTitle>
-            <DialogDescription>
-              Alege terapeutul și completăm noi prima dată liberă. O poți schimba oricând.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="copil" className="text-sm font-medium">
-                Copil <span className="text-rose-600">*</span>
-              </label>
-              <Input
-                id="copil"
-                list="copii-cunoscuti"
-                placeholder="Ex: Matei D."
-                value={nou.copil}
-                onChange={(e) => setNou({ ...nou, copil: e.target.value })}
-              />
-              <datalist id="copii-cunoscuti">
-                {copiiCunoscuti.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="terapeut" className="text-sm font-medium">
-                Terapeut <span className="text-rose-600">*</span>
-              </label>
-              <select
-                id="terapeut"
-                className={selectClass}
-                value={nou.terapeut}
-                onChange={(e) => alegeTerapeut(e.target.value)}
-              >
-                <option value="">Alege terapeutul</option>
-                {terapeuti.map((t) => (
-                  <option key={t.id} value={t.nume}>
-                    {t.nume}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="data" className="text-sm font-medium">
-                  Data <span className="text-rose-600">*</span>
-                </label>
-                <Input
-                  id="data"
-                  type="date"
-                  min={AZI}
-                  value={nou.data}
-                  onChange={(e) => setNou({ ...nou, data: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="ora" className="text-sm font-medium">
-                  Ora <span className="text-rose-600">*</span>
-                </label>
-                <Input id="ora" type="time" value={nou.ora} onChange={(e) => setNou({ ...nou, ora: e.target.value })} />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="durata" className="text-sm font-medium">
-                  Durata (min)
-                </label>
-                <Input
-                  id="durata"
-                  type="number"
-                  min={10}
-                  step={5}
-                  value={nou.durataMin}
-                  onChange={(e) => setNou({ ...nou, durataMin: Number(e.target.value) })}
-                />
-              </div>
-            </div>
-
-            {/* Ce a găsit căutarea automată */}
-            {locLiber === "niciunul" && nou.terapeut && (
-              <div className="flex gap-2 rounded-lg bg-orange-50 p-3 text-sm text-brand-orange-dark">
-                <TriangleAlert className="size-4 shrink-0" />
-                {nou.terapeut} nu are niciun loc liber în următoarele {ZILE_CAUTARE} de zile.
-              </div>
-            )}
-            {locLiber && locLiber !== "niciunul" && nou.terapeut && (
-              <div className="flex gap-2 rounded-lg bg-sky-50 p-3 text-sm text-[#22679F]">
-                <CalendarCheck className="size-4 shrink-0" />
-                <span>
-                  Prima dată liberă:{" "}
-                  <b>
-                    {locLiber.data === AZI ? "azi" : formateazaZi(locLiber.data)}, la {locLiber.ora}
-                  </b>
-                  . Poți schimba data sau ora dacă vrei alt interval.
-                </span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="tip" className="text-sm font-medium">
-                Tip terapie
-              </label>
-              <select
-                id="tip"
-                className={selectClass}
-                value={nou.tip}
-                onChange={(e) => setNou({ ...nou, tip: e.target.value })}
-              >
-                {tipuriTerapie.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {dataInTrecut && (
-              <div className="flex gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                <TriangleAlert className="size-4 shrink-0" />
-                Nu poți adăuga programări în trecut.
-              </div>
-            )}
-            {conflictCopil && (
-              <div className="flex gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                <TriangleAlert className="size-4 shrink-0" />
-                {conflictCopil.copil} are deja o programare la {conflictCopil.ora} cu {conflictCopil.terapeut}.
-              </div>
-            )}
-            {conflictTerapeut && !conflictCopil && (
-              <div className="flex gap-2 rounded-lg bg-orange-50 p-3 text-sm text-brand-orange-dark">
-                <TriangleAlert className="size-4 shrink-0" />
-                {conflictTerapeut.terapeut} are deja o programare la {conflictTerapeut.ora} ({conflictTerapeut.copil}).
-                Continuă doar dacă e o ședință de grup aprobată.
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAdaugaDeschis(false)}>
-              Renunță
-            </Button>
-            <Button onClick={salveazaProgramare} disabled={!formularValid}>
-              Salvează programarea
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Fereastra: import orar din Excel */}
       <Dialog open={importDeschis} onOpenChange={setImportDeschis}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Încarcă orar din Excel</DialogTitle>
-            <DialogDescription>Rândurile valide se adaugă în orar. Cele cu erori nu se importă.</DialogDescription>
+            <DialogDescription>Fișierul se verifică întâi; se salvează doar după confirmare.</DialogDescription>
           </DialogHeader>
           <ImportOrar
-            existente={lista}
-            dataImplicita={zi < AZI ? AZI : zi}
-            onImport={(noi) => {
-              setLista((l) => [...l, ...noi].sort(sorteaza));
+            zi={zi}
+            onGata={(ziua) => {
               setImportDeschis(false);
+              toast.success("Orarul a fost importat.");
+              if (ziua === zi) incarca();
+              else setZi(ziua);
             }}
             onRenunta={() => setImportDeschis(false)}
           />
         </DialogContent>
       </Dialog>
 
-      {/* Fereastra: anulare / absență */}
-      <Dialog
-        open={tinta !== null}
-        onOpenChange={(open) => {
-          if (!open) setTinta(null);
-        }}
-      >
-        <DialogContent>
+      <Dialog open={dialog !== null} onOpenChange={(o) => !o && setDialog(null)}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{tinta?.actiune === "anulare" ? "Anulează programarea" : "Marchează absența"}</DialogTitle>
+            <DialogTitle>{dialog ? titluDialog[dialog.tip] : ""}</DialogTitle>
             <DialogDescription>
-              {tinta?.p.copil} · {tinta?.p.ora} · {tinta?.p.terapeut}.{" "}
-              {tinta?.actiune === "absent"
-                ? "Marchează absența doar după ce ai clarificat cu familia. Lipsa unui start nu înseamnă automat absență."
-                : "Programarea rămâne în istoric, cu motivul anulării."}
+              {dialog?.tip === "adauga" && "Doi sau mai mulți copii = ședință de grup (doar combinații aprobate). Regulile de orar se verifică automat."}
+              {dialog && dialog.tip !== "adauga" && `${dialog.p.child_name} · ${interval(dialog.p.start_planned, dialog.p.end_planned)} · ${dialog.p.therapist_name}. `}
+              {dialog?.tip === "absent" && "Marchează absența doar după ce ai clarificat cu familia. Lipsa unui start nu înseamnă automat absență."}
+              {dialog?.tip === "anulare" && "Programarea dispare din lista terapeutului și rămâne în raport, cu motivul."}
+              {dialog?.tip === "modifica" && "Programarea inițială se păstrează în istoric."}
+              {dialog?.tip === "plecare" && "Programarea în curs se scurtează, cele de după se anulează (de familie)."}
             </DialogDescription>
           </DialogHeader>
 
-          {tinta?.actiune === "anulare" && (
-            <div className="flex flex-wrap gap-2">
-              {motiveAnulare.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMotiv(m)}
-                  className={`rounded-full border px-3 py-1 text-sm transition ${
-                    motiv === m ? "border-primary bg-primary/10 text-primary" : "border-slate-200 hover:border-primary/40"
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="space-y-4">
+            {dialog?.tip === "adauga" && (
+              <div className="space-y-1.5">
+                <span className="text-sm font-medium">Copii</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {copii.map((c) => {
+                    const ales = copiiAlesi.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={ales}
+                        onClick={() => setCopiiAlesi((l) => (ales ? l.filter((x) => x !== c.id) : [...l, c.id]))}
+                        className={`rounded-full border px-3 py-1 text-sm transition ${
+                          ales ? "border-primary bg-primary/10 text-primary" : "border-slate-200 hover:border-primary/40"
+                        }`}
+                      >
+                        {c.full_name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-          <div className="space-y-1.5">
-            <label htmlFor="motiv" className="text-sm font-medium">
-              Motiv <span className="text-rose-600">*</span>
-            </label>
-            <Textarea
-              id="motiv"
-              placeholder={
-                tinta?.actiune === "absent" ? "Ex: Copilul nu s-a prezentat, familia nu a anunțat" : "Detalii despre anulare"
-              }
-              value={motiv}
-              onChange={(ev) => setMotiv(ev.target.value)}
-            />
+            {(dialog?.tip === "adauga" || dialog?.tip === "modifica") && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="terapeut" className="text-sm font-medium">
+                    Terapeut
+                  </label>
+                  <select id="terapeut" className={selectClass} value={terapeut} onChange={(e) => setTerapeut(e.target.value ? Number(e.target.value) : "")}>
+                    <option value="">Alege terapeutul</option>
+                    {terapeuti.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="data" className="text-sm font-medium">
+                    Data
+                  </label>
+                  <Input id="data" type="date" value={data} onChange={(e) => setData(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="ora1" className="text-sm font-medium">
+                    Început
+                  </label>
+                  <Input id="ora1" type="time" step={300} value={ora1} onChange={(e) => setOra1(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="ora2" className="text-sm font-medium">
+                    Final
+                  </label>
+                  <Input id="ora2" type="time" step={300} value={ora2} onChange={(e) => setOra2(e.target.value)} />
+                </div>
+                {dialog?.tip === "modifica" && dialog.p.is_group && (
+                  <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                    <input type="checkbox" checked={totGrupul} onChange={(e) => setTotGrupul(e.target.checked)} className="size-4 accent-[#2F7FC1]" />
+                    Mută tot grupul ({dialog.p.group_children.join(" + ")}); altfel copilul iese din grup
+                  </label>
+                )}
+              </div>
+            )}
+
+            {dialog?.tip === "plecare" && (
+              <div className="space-y-1.5">
+                <label htmlFor="ora-plecare" className="text-sm font-medium">
+                  Pleacă la ora
+                </label>
+                <Input id="ora-plecare" type="time" step={300} value={ora2} onChange={(e) => setOra2(e.target.value)} />
+              </div>
+            )}
+
+            {dialog?.tip === "anulare" && (
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["familie", "Anulat de familie"],
+                    ["asociatie", "Anulat de asociație"],
+                  ] as const
+                ).map(([k, t]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={cine === k}
+                    onClick={() => {
+                      setCine(k);
+                      setMotiv(t);
+                    }}
+                    className={`rounded-full border px-3 py-1 text-sm transition ${
+                      cine === k ? "border-primary bg-primary/10 text-primary" : "border-slate-200 hover:border-primary/40"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="motiv" className="text-sm font-medium">
+                {dialog?.tip === "adauga" ? "Notă (opțional)" : "Motiv"} {motivObligatoriu && <span className="text-rose-600">*</span>}
+              </label>
+              <Textarea
+                id="motiv"
+                placeholder={
+                  dialog?.tip === "absent"
+                    ? "Ex: copilul nu s-a prezentat, familia nu a anunțat"
+                    : dialog?.tip === "plecare"
+                      ? "Ex: părintele îl ia la 13:00"
+                      : dialog?.tip === "modifica"
+                        ? "Ex: mutat la cererea familiei"
+                        : "Detalii"
+                }
+                value={motiv}
+                onChange={(ev) => setMotiv(ev.target.value)}
+              />
+            </div>
+            <Probleme lista={erori} />
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setTinta(null)}>
+            <Button variant="outline" onClick={() => setDialog(null)}>
               Renunță
             </Button>
-            <Button onClick={confirma} disabled={!motiv.trim()}>
-              Confirmă
+            <Button onClick={confirma} disabled={!poateConfirma}>
+              {trimit ? "Se salvează…" : "Confirmă"}
             </Button>
           </DialogFooter>
         </DialogContent>

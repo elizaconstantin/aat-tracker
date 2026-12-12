@@ -1,18 +1,19 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { AUTH_EVENT, USER_KEY, clearStoredUser } from "@/lib/store";
 
 export type Role = "terapeut" | "coordonator" | "conducere";
-export type User = { email: string; name: string; role: Role };
+export type User = { email: string; name: string; role: Role; token: string };
 
-// Conturi de test – se înlocuiesc cu backend-ul mai târziu
-const USERS: (User & { password: string })[] = [
-  { email: "terapeut@aat.ro", password: "demo123", name: "Ana Pop", role: "terapeut" },
-  { email: "terapeut2@aat.ro", password: "demo123", name: "Mihai Ionescu", role: "terapeut" },
-  { email: "coordonator@aat.ro", password: "demo123", name: "Ioana Marin", role: "coordonator" },
-  { email: "conducere@aat.ro", password: "demo123", name: "Dan Rusu", role: "conducere" },
+// Conturile demo (backend: seed.py / importul foii „Demo 10 copii”); parola: parola123
+export const DEMO_USERS: { email: string; name: string; role: Role }[] = [
+  { email: "coordonator@aat.ro", name: "Maria Coordonator", role: "coordonator" },
+  { email: "conducere@aat.ro", name: "Ion Conducere", role: "conducere" },
+  { email: "terapeut.aa@aat.ro", name: "A.A.", role: "terapeut" },
+  { email: "terapeut.l@aat.ro", name: "L.", role: "terapeut" },
+  { email: "terapeut.s@aat.ro", name: "Ș.", role: "terapeut" },
 ];
-
-export const DEMO_USERS: User[] = USERS.map(({ email, name, role }) => ({ email, name, role }));
 
 export const homeFor: Record<Role, string> = {
   terapeut: "/terapeut",
@@ -26,41 +27,62 @@ export const roleLabel: Record<Role, string> = {
   conducere: "Conducere",
 };
 
-const KEY = "aat-user";
-const EVENT = "aat-auth";
-
-export function login(email: string, password: string): User | null {
-  const found = USERS.find(
-    (u) => u.email === email.trim().toLowerCase() && u.password === password
-  );
-  if (!found) return null;
-  const user: User = { email: found.email, name: found.name, role: found.role };
-  localStorage.setItem(KEY, JSON.stringify(user));
-  window.dispatchEvent(new Event(EVENT));
+export async function login(email: string, password: string): Promise<User> {
+  const { access_token } = await api<{ access_token: string }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+  });
+  const me = await api<{ email: string; full_name?: string; role: string }>("/me", {}, access_token);
+  const user: User = {
+    email: me.email,
+    name: me.full_name ?? me.email,
+    role: me.role.toLowerCase() as Role,
+    token: access_token,
+  };
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  window.dispatchEvent(new Event(AUTH_EVENT));
   return user;
 }
 
 export function logout() {
-  localStorage.removeItem(KEY);
-  window.dispatchEvent(new Event(EVENT));
+  clearStoredUser();
 }
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
-  window.addEventListener(EVENT, callback);
+  window.addEventListener(AUTH_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener(EVENT, callback);
+    window.removeEventListener(AUTH_EVENT, callback);
   };
 }
 
 const noSubscribe = () => () => {};
 
+function readStored(): string | null {
+  try {
+    return localStorage.getItem(USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function parse(raw: string | null): User | null {
+  if (!raw) return null;
+  try {
+    const u = JSON.parse(raw) as User;
+    // conturile vechi, de test, nu au token → trebuie login din nou
+    return u?.token ? u : null;
+  } catch {
+    return null;
+  }
+}
+
 // Utilizatorul logat (sau null)
 export function useUser() {
-  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(KEY), () => null);
+  const raw = useSyncExternalStore(subscribe, readStored, () => null);
   const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
-  const user = raw ? (JSON.parse(raw) as User) : null;
+  const user = useMemo(() => parse(raw), [raw]);
   return { user, ready };
 }
 

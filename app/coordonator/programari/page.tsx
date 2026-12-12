@@ -6,14 +6,6 @@ export default async function PaginaProgramari({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const sp = await searchParams;
-  const text = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-
-  return (
-    <ProgramariClient
-      adaugaInitial={sp.adauga === "1"}
-      terapeutInitial={text(sp.terapeut)}
-      oraInitiala={text(sp.ora)}
-      dataInitiala={text(sp.data)}
-    />
-  );
+  const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : undefined;
+  return <ProgramariClient dataInitiala={data} adaugaInitial={sp.adauga === "1"} />;
 }
