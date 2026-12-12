@@ -26,7 +26,7 @@ export function AppHeader({ user, meniu, acasa }: { user: User | null; meniu: Na
     <header className="border-b border-white/10 bg-navy">
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-9 gap-y-3 px-6 py-3 md:px-10">
         <Link href={acasa} className="shrink-0">
-          <Image src="/logo-aat.png" alt="Autism Transilvania" width={87} height={46} priority className="h-[46px] w-auto" />
+          <Image src="/logo.png" alt="Autism Transilvania" width={87} height={46} priority className="h-[46px] w-auto" />
         </Link>
         <nav className="flex flex-wrap gap-1.5">
           {meniu.map((m) => {
