@@ -65,9 +65,6 @@ useEffect(() => {
 
   return (
     <main className="min-h-screen bg-slate-50 p-6 md:p-10">
-      <Link href="/coordonator" className="text-sm text-muted-foreground hover:text-primary">
-        ← Panou general
-      </Link>
       <div className="mt-2 flex items-center gap-3">
         <h1 className="text-2xl font-semibold">Monitorizare live</h1>
         <span className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
