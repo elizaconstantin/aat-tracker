@@ -81,9 +81,6 @@ export default function Programari() {
 
   return (
     <main className="min-h-screen bg-slate-50 p-6 md:p-10">
-      <Link href="/coordonator" className="text-sm text-muted-foreground hover:text-primary">
-        ← Panou general
-      </Link>
       <h1 className="mt-2 text-2xl font-semibold">Programări</h1>
       <p className="mt-1 text-sm capitalize text-muted-foreground">{azi}</p>
 
