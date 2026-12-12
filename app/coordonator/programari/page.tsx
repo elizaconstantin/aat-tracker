@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Ban, UserX } from "lucide-react";
+import { Ban, FileSpreadsheet, Plus, TriangleAlert, UserX } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -15,7 +15,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { programariAzi, type Programare, type StatusProgramare } from "@/lib/mock/coordonator";
+import ImportOrar from "@/components/coordonator/import-orar";
+import {
+  programariAzi,
+  terapeuti,
+  type Programare,
+  type StatusProgramare,
+} from "@/lib/mock/coordonator";
 
 type ProgramareCuMotiv = Programare & { motiv?: string };
 type Actiune = "anulare" | "absent";
@@ -47,12 +53,35 @@ const filtre: { cheie: Filtru; eticheta: string }[] = [
 ];
 
 const motiveAnulare = ["Anulat de familie", "Anulat de asociație", "Terapeut indisponibil"];
+const tipuriTerapie = ["Terapie individuală", "Logopedie", "Terapie ocupațională", "Terapie de grup"];
+
+const selectClass =
+  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+const inMinute = (ora: string) => {
+  const [h, m] = ora.split(":").map(Number);
+  return h * 60 + m;
+};
+
+const seSuprapun = (
+  a: { ora: string; durataMin: number },
+  b: { ora: string; durataMin: number }
+) => {
+  const a0 = inMinute(a.ora);
+  const b0 = inMinute(b.ora);
+  return a0 < b0 + b.durataMin && b0 < a0 + a.durataMin;
+};
+
+const formularGol = { copil: "", terapeut: "", ora: "", durataMin: 50, tip: tipuriTerapie[0] };
 
 export default function Programari() {
   const [lista, setLista] = useState<ProgramareCuMotiv[]>(programariAzi);
   const [filtru, setFiltru] = useState<Filtru>("toate");
   const [tinta, setTinta] = useState<{ p: ProgramareCuMotiv; actiune: Actiune } | null>(null);
   const [motiv, setMotiv] = useState("");
+  const [adaugaDeschis, setAdaugaDeschis] = useState(false);
+  const [importDeschis, setImportDeschis] = useState(false);
+  const [nou, setNou] = useState(formularGol);
 
   const numar = (f: Filtru) =>
     f === "toate" ? lista.length : lista.filter((p) => p.status === f).length;
@@ -65,6 +94,7 @@ export default function Programari() {
     year: "numeric",
   });
 
+  // ---- Anulare / absență ----
   function deschide(p: ProgramareCuMotiv, actiune: Actiune) {
     setTinta({ p, actiune });
     setMotiv(actiune === "anulare" ? "Anulat de familie" : "");
@@ -79,10 +109,60 @@ export default function Programari() {
     setTinta(null);
   }
 
+  // ---- Adăugare programare ----
+  const copiiCunoscuti = Array.from(new Set(lista.map((p) => p.copil)));
+  const programariValide = lista.filter((p) => p.status !== "anulata" && p.status !== "absent");
+
+  const conflictTerapeut =
+    nou.terapeut && nou.ora
+      ? programariValide.find((p) => p.terapeut === nou.terapeut && seSuprapun(p, nou))
+      : undefined;
+  const conflictCopil =
+    nou.copil.trim() && nou.ora
+      ? programariValide.find(
+          (p) => p.copil.toLowerCase() === nou.copil.trim().toLowerCase() && seSuprapun(p, nou)
+        )
+      : undefined;
+
+  const formularValid =
+    nou.copil.trim() !== "" && nou.terapeut !== "" && nou.ora !== "" && nou.durataMin > 0 && !conflictCopil;
+
+  function deschideAdauga() {
+    setNou(formularGol);
+    setAdaugaDeschis(true);
+  }
+
+  function salveazaProgramare() {
+    if (!formularValid) return;
+    const programare: ProgramareCuMotiv = {
+      id: `n${Date.now()}`,
+      ora: nou.ora,
+      durataMin: nou.durataMin,
+      copil: nou.copil.trim(),
+      terapeut: nou.terapeut,
+      tip: nou.tip,
+      status: "programata",
+    };
+    setLista((l) => [...l, programare].sort((a, b) => inMinute(a.ora) - inMinute(b.ora)));
+    setAdaugaDeschis(false);
+  }
+
   return (
-    <main className="min-h-screen bg-slate-50 p-6 md:p-10">
-      <h1 className="mt-2 text-2xl font-semibold">Programări</h1>
-      <p className="mt-1 text-sm capitalize text-muted-foreground">{azi}</p>
+    <main className="p-6 md:p-10">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Programări</h1>
+          <p className="mt-1 text-sm capitalize text-muted-foreground">{azi}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setImportDeschis(true)}>
+            <FileSpreadsheet className="size-4" /> Încarcă orar
+          </Button>
+          <Button onClick={deschideAdauga}>
+            <Plus className="size-4" /> Adaugă programare
+          </Button>
+        </div>
+      </div>
 
       {/* Filtre pe status */}
       <div className="mt-6 flex flex-wrap gap-2">
@@ -98,7 +178,8 @@ export default function Programari() {
                   : "border-slate-200 bg-white text-slate-700 hover:border-primary/40"
               }`}
             >
-              {f.eticheta} <span className={activ ? "opacity-80" : "text-muted-foreground"}>{numar(f.cheie)}</span>
+              {f.eticheta}{" "}
+              <span className={activ ? "opacity-80" : "text-muted-foreground"}>{numar(f.cheie)}</span>
             </button>
           );
         })}
@@ -155,7 +236,144 @@ export default function Programari() {
         </CardContent>
       </Card>
 
-      {/* Fereastra de anulare / absență */}
+      {/* Fereastra: adaugă programare */}
+      <Dialog open={adaugaDeschis} onOpenChange={setAdaugaDeschis}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adaugă programare</DialogTitle>
+            <DialogDescription>Programarea se adaugă în orarul de azi.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="copil" className="text-sm font-medium">
+                Copil <span className="text-rose-600">*</span>
+              </label>
+              <Input
+                id="copil"
+                list="copii-cunoscuti"
+                placeholder="Ex: Matei D."
+                value={nou.copil}
+                onChange={(e) => setNou({ ...nou, copil: e.target.value })}
+              />
+              <datalist id="copii-cunoscuti">
+                {copiiCunoscuti.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="terapeut" className="text-sm font-medium">
+                Terapeut <span className="text-rose-600">*</span>
+              </label>
+              <select
+                id="terapeut"
+                className={selectClass}
+                value={nou.terapeut}
+                onChange={(e) => setNou({ ...nou, terapeut: e.target.value })}
+              >
+                <option value="">Alege terapeutul</option>
+                {terapeuti.map((t) => (
+                  <option key={t.id} value={t.nume}>
+                    {t.nume}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="ora" className="text-sm font-medium">
+                  Ora <span className="text-rose-600">*</span>
+                </label>
+                <Input
+                  id="ora"
+                  type="time"
+                  value={nou.ora}
+                  onChange={(e) => setNou({ ...nou, ora: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="durata" className="text-sm font-medium">
+                  Durata (min)
+                </label>
+                <Input
+                  id="durata"
+                  type="number"
+                  min={10}
+                  step={5}
+                  value={nou.durataMin}
+                  onChange={(e) => setNou({ ...nou, durataMin: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="tip" className="text-sm font-medium">
+                Tip terapie
+              </label>
+              <select
+                id="tip"
+                className={selectClass}
+                value={nou.tip}
+                onChange={(e) => setNou({ ...nou, tip: e.target.value })}
+              >
+                {tipuriTerapie.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {conflictCopil && (
+              <div className="flex gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
+                <TriangleAlert className="size-4 shrink-0" />
+                {conflictCopil.copil} are deja o programare la {conflictCopil.ora} cu {conflictCopil.terapeut}.
+              </div>
+            )}
+            {conflictTerapeut && !conflictCopil && (
+              <div className="flex gap-2 rounded-lg bg-[#F8871C]/10 p-3 text-sm text-[#C2560F]">
+                <TriangleAlert className="size-4 shrink-0" />
+                {conflictTerapeut.terapeut} are deja o programare la {conflictTerapeut.ora} ({conflictTerapeut.copil}).
+                Continuă doar dacă e o ședință de grup aprobată.
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAdaugaDeschis(false)}>
+              Renunță
+            </Button>
+            <Button onClick={salveazaProgramare} disabled={!formularValid}>
+              Salvează programarea
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Fereastra: import orar din Excel */}
+      <Dialog open={importDeschis} onOpenChange={setImportDeschis}>
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Încarcă orar din Excel</DialogTitle>
+            <DialogDescription>
+              Programările valide se adaugă în orarul de azi. Rândurile cu erori nu se importă.
+            </DialogDescription>
+          </DialogHeader>
+          <ImportOrar
+            existente={lista}
+            onImport={(noi) => {
+              setLista((l) => [...l, ...noi].sort((a, b) => inMinute(a.ora) - inMinute(b.ora)));
+              setImportDeschis(false);
+            }}
+            onRenunta={() => setImportDeschis(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* Fereastra: anulare / absență */}
       <Dialog
         open={tinta !== null}
         onOpenChange={(open) => {
