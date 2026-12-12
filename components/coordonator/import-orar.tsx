@@ -4,10 +4,11 @@ import { useState, type ChangeEvent } from "react";
 import * as XLSX from "xlsx";
 import { Download, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { terapeuti, type Programare } from "@/lib/mock/coordonator";
+import { AZI, terapeuti, type Programare } from "@/lib/mock/coordonator";
 
 type RandImport = {
   nr: number;
+  data: string;
   ora: string;
   durataMin: number;
   copil: string;
@@ -17,14 +18,15 @@ type RandImport = {
   avertismente: string[];
 };
 
-type Camp = "ora" | "durataMin" | "copil" | "terapeut" | "tip";
+type Camp = "data" | "ora" | "durataMin" | "copil" | "terapeut" | "tip";
 
-// Normalizează textul: fără diacritice, litere mici, fără spații la capete
 const norm = (s: unknown) =>
   String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-// Ce denumiri de coloane acceptăm din Excel
 const coloane: Record<string, Camp> = {
+  data: "data",
+  ziua: "data",
+  "data programarii": "data",
   ora: "ora",
   "ora inceput": "ora",
   start: "ora",
@@ -40,11 +42,27 @@ const coloane: Record<string, Camp> = {
   terapie: "tip",
 };
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function citesteData(v: unknown, implicit: string): string {
+  if (v === "" || v === null || v === undefined) return implicit;
+  if (typeof v === "number") {
+    // Excel păstrează datele ca număr de zile de la 30.12.1899
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${pad(Number(m[2]))}-${pad(Number(m[3]))}`;
+  m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+  if (m) return `${m[3]}-${pad(Number(m[2]))}-${pad(Number(m[1]))}`;
+  return "";
+}
+
 function citesteOra(v: unknown): string {
   if (typeof v === "number") {
-    // Excel păstrează orele ca fracțiune din zi (0.375 = 09:00)
     const total = Math.round((v % 1) * 24 * 60);
-    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
   }
   const m = String(v ?? "").match(/(\d{1,2})[:.](\d{2})/);
   return m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
@@ -63,10 +81,12 @@ const seSuprapun = (a: { ora: string; durataMin: number }, b: { ora: string; dur
 
 export default function ImportOrar({
   existente,
+  dataImplicita,
   onImport,
   onRenunta,
 }: {
   existente: Programare[];
+  dataImplicita: string;
   onImport: (noi: Programare[]) => void;
   onRenunta: () => void;
 }) {
@@ -85,7 +105,8 @@ export default function ImportOrar({
 
     const rezultat: RandImport[] = brute.map((r, i) => {
       const rand: RandImport = {
-        nr: i + 2, // rândul 1 din Excel e antetul
+        nr: i + 2,
+        data: dataImplicita,
         ora: "",
         durataMin: 50,
         copil: "",
@@ -97,10 +118,13 @@ export default function ImportOrar({
       for (const [cheie, valoare] of Object.entries(r)) {
         const camp = coloane[norm(cheie)];
         if (!camp) continue;
-        if (camp === "ora") rand.ora = citesteOra(valoare);
+        if (camp === "data") rand.data = citesteData(valoare, dataImplicita);
+        else if (camp === "ora") rand.ora = citesteOra(valoare);
         else if (camp === "durataMin") rand.durataMin = Number(valoare) || 50;
         else if (String(valoare).trim()) rand[camp] = String(valoare).trim();
       }
+      if (!rand.data) rand.erori.push("Data e invalidă");
+      else if (rand.data < AZI) rand.erori.push("Data e în trecut");
       if (!rand.copil) rand.erori.push("Lipsește copilul");
       if (!rand.terapeut) rand.erori.push("Lipsește terapeutul");
       if (!rand.ora) rand.erori.push("Ora lipsește sau e invalidă");
@@ -109,15 +133,17 @@ export default function ImportOrar({
       return rand;
     });
 
-    // Un copil nu poate avea două programări suprapuse (nici cu cele existente, nici în fișier)
+    // Un copil nu poate avea două programări suprapuse în aceeași zi
     const ocupate = existente
       .filter((p) => p.status !== "anulata" && p.status !== "absent")
-      .map((p) => ({ copil: p.copil, ora: p.ora, durataMin: p.durataMin }));
+      .map((p) => ({ copil: p.copil, data: p.data, ora: p.ora, durataMin: p.durataMin }));
     for (const r of rezultat) {
       if (r.erori.length) continue;
-      const conflict = ocupate.find((o) => norm(o.copil) === norm(r.copil) && seSuprapun(o, r));
+      const conflict = ocupate.find(
+        (o) => o.data === r.data && norm(o.copil) === norm(r.copil) && seSuprapun(o, r)
+      );
       if (conflict) r.erori.push(`Copilul are deja o programare la ${conflict.ora}`);
-      else ocupate.push({ copil: r.copil, ora: r.ora, durataMin: r.durataMin });
+      else ocupate.push({ copil: r.copil, data: r.data, ora: r.ora, durataMin: r.durataMin });
     }
 
     setRanduri(rezultat);
@@ -125,9 +151,9 @@ export default function ImportOrar({
 
   function descarcaModel() {
     const ws = XLSX.utils.json_to_sheet([
-      { Ora: "14:00", "Durata (min)": 50, Copil: "Ioana R.", Terapeut: "Ana Popescu", "Tip terapie": "Logopedie" },
-      { Ora: "14:00", "Durata (min)": 50, Copil: "Radu T.", Terapeut: "Mihai Rusu", "Tip terapie": "Terapie individuală" },
-      { Ora: "15:00", "Durata (min)": 50, Copil: "Ioana R.", Terapeut: "Irina Mureșan", "Tip terapie": "Terapie ocupațională" },
+      { Data: dataImplicita, Ora: "14:00", "Durata (min)": 50, Copil: "Ioana R.", Terapeut: "Ana Popescu", "Tip terapie": "Logopedie" },
+      { Data: dataImplicita, Ora: "14:00", "Durata (min)": 50, Copil: "Radu T.", Terapeut: "Mihai Rusu", "Tip terapie": "Terapie individuală" },
+      { Data: dataImplicita, Ora: "15:00", "Durata (min)": 50, Copil: "Ioana R.", Terapeut: "Irina Mureșan", "Tip terapie": "Terapie ocupațională" },
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Orar");
@@ -141,6 +167,7 @@ export default function ImportOrar({
     onImport(
       valide.map((r) => ({
         id: `imp-${Date.now()}-${r.nr}`,
+        data: r.data,
         ora: r.ora,
         durataMin: r.durataMin,
         copil: r.copil,
@@ -165,7 +192,8 @@ export default function ImportOrar({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Coloane acceptate: Ora, Durata (min), Copil, Terapeut, Tip terapie.
+        Coloane acceptate: Data, Ora, Durata (min), Copil, Terapeut, Tip terapie. Fără coloana Data, programările
+        intră pe ziua selectată.
       </p>
 
       {randuri && randuri.length === 0 && (
@@ -185,10 +213,10 @@ export default function ImportOrar({
               <thead className="sticky top-0 bg-slate-50 text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2">Rând</th>
+                  <th className="px-3 py-2">Data</th>
                   <th className="px-3 py-2">Ora</th>
                   <th className="px-3 py-2">Copil</th>
                   <th className="px-3 py-2">Terapeut</th>
-                  <th className="px-3 py-2">Tip</th>
                   <th className="px-3 py-2">Verificare</th>
                 </tr>
               </thead>
@@ -196,17 +224,17 @@ export default function ImportOrar({
                 {randuri.map((r) => (
                   <tr key={r.nr} className={r.erori.length ? "bg-rose-50/60" : ""}>
                     <td className="px-3 py-2 text-muted-foreground">{r.nr}</td>
+                    <td className="px-3 py-2 tabular-nums">{r.data || "—"}</td>
                     <td className="px-3 py-2">
                       {r.ora || "—"} <span className="text-xs text-muted-foreground">({r.durataMin} min)</span>
                     </td>
                     <td className="px-3 py-2">{r.copil || "—"}</td>
                     <td className="px-3 py-2">{r.terapeut || "—"}</td>
-                    <td className="px-3 py-2">{r.tip}</td>
                     <td className="px-3 py-2">
                       {r.erori.length > 0 ? (
                         <span className="text-rose-700">{r.erori.join("; ")}</span>
                       ) : r.avertismente.length > 0 ? (
-                        <span className="text-[#C2560F]">{r.avertismente.join("; ")}</span>
+                        <span className="text-brand-orange-dark">{r.avertismente.join("; ")}</span>
                       ) : (
                         <span className="text-emerald-700">OK</span>
                       )}
