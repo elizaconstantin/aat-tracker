@@ -40,4 +40,54 @@ export const terapeuti: Terapeut[] = [
   { id: "t5", nume: "Andrei Lazăr", inSesiune: false },
 ];
 
-export const nrExceptiiInAsteptare = 2;
+export type TipExceptie = "preluare" | "start_stop_suspect";
+
+export type Exceptie = {
+  id: string;
+  tip: TipExceptie;
+  copil: string;
+  terapeut: string;
+  descriere: string;
+  start: string;
+  stop: string;
+  motivTerapeut?: string;
+};
+
+export const exceptii: Exceptie[] = [
+  {
+    id: "e1",
+    tip: "start_stop_suspect",
+    copil: "Alex B.",
+    terapeut: "Andrei Lazăr",
+    descriere: "Ședință oprită după doar 1 minut",
+    start: "09:30",
+    stop: "09:31",
+  },
+  {
+    id: "e2",
+    tip: "preluare",
+    copil: "David C.",
+    terapeut: "Irina Mureșan",
+    descriere: "Ședința anterioară a rămas deschisă",
+    start: "09:00",
+    stop: "10:00",
+    motivTerapeut: "Terapeutul anterior a uitat să oprească ședința",
+  },
+];
+
+export type SesiuneActiva = {
+  id: string;
+  terapeut: string;
+  copil: string;
+  tip: string;
+  sala: string;
+  pornitaAcumMin: number;
+  durataPlanificataMin: number;
+};
+
+export const sesiuniActive: SesiuneActiva[] = [
+  { id: "s1", terapeut: "Ana Popescu", copil: "Luca M.", tip: "Terapie individuală", sala: "Sala 1", pornitaAcumMin: 10, durataPlanificataMin: 50 },
+  { id: "s2", terapeut: "Mihai Rusu", copil: "Sofia P.", tip: "Logopedie", sala: "Sala 2", pornitaAcumMin: 6, durataPlanificataMin: 50 },
+]; 
+
+export const nrExceptiiInAsteptare = exceptii.length;
