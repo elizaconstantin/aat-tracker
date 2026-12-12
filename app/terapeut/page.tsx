@@ -4,6 +4,7 @@ import { useState } from "react";
 import { today, upcoming, openElsewhere, Appointment, OpenSession, Status } from "@/lib/mock";
 import { useTimer } from "@/hooks/useTimer";
 import { PreluareModal } from "@/components/PreluareModal";
+import { useRequireRole, logout } from "@/lib/auth";
 
 type Session = Appointment & {
   arrivedAt?: Date;
@@ -160,6 +161,7 @@ function SessionCard({
 }
 
 export default function TerapeutPage() {
+  const { user, allowed } = useRequireRole("terapeut");
   const [tab, setTab] = useState<"azi" | "viitoare">("azi");
   const [sessions, setSessions] = useState<Session[]>(today);
   const [deschiseAltii, setDeschiseAltii] = useState<OpenSession[]>(openElsewhere);
@@ -196,7 +198,7 @@ export default function TerapeutPage() {
     update(pending.id, { status: "activ", startedAt: acum });
     setPendingId(null);
   }
-
+    if (!allowed) return null;
   const data = new Date().toLocaleDateString("ro-RO", { weekday: "long", day: "numeric", month: "long" });
   const tabBtn = (activ: boolean) =>
     `flex-1 rounded-lg py-2 font-semibold ${activ ? "bg-white shadow" : "text-gray-500"}`;
@@ -204,8 +206,18 @@ export default function TerapeutPage() {
   return (
     <main className="min-h-screen bg-gray-50 p-4 text-gray-900 lg:p-8">
       <div className="mx-auto max-w-md lg:max-w-5xl">
-        <h1 className="text-2xl font-bold">Programul meu</h1>
-        <p className="mb-4 capitalize text-gray-500">{data}</p>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">Programul meu</h1>
+            <p className="capitalize text-gray-500">{data}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-sm font-medium">{user?.name}</p>
+            <button onClick={logout} className="text-sm text-red-600 underline">
+              Ieși
+            </button>
+          </div>
+        </div>
 
         <div className="mb-6 flex gap-1 rounded-xl bg-gray-200 p-1 lg:max-w-xs">
           <button className={tabBtn(tab === "azi")} onClick={() => setTab("azi")}>Azi</button>
