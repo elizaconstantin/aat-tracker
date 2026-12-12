@@ -75,4 +75,19 @@ export const exceptii: Exceptie[] = [
   },
 ];
 
+export type SesiuneActiva = {
+  id: string;
+  terapeut: string;
+  copil: string;
+  tip: string;
+  sala: string;
+  pornitaAcumMin: number;
+  durataPlanificataMin: number;
+};
+
+export const sesiuniActive: SesiuneActiva[] = [
+  { id: "s1", terapeut: "Ana Popescu", copil: "Luca M.", tip: "Terapie individuală", sala: "Sala 1", pornitaAcumMin: 10, durataPlanificataMin: 50 },
+  { id: "s2", terapeut: "Mihai Rusu", copil: "Sofia P.", tip: "Logopedie", sala: "Sala 2", pornitaAcumMin: 6, durataPlanificataMin: 50 },
+]; 
+
 export const nrExceptiiInAsteptare = exceptii.length;
