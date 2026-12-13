@@ -9,7 +9,7 @@ import { serverNow, syncServerTime, useServerNow } from "@/lib/clock";
 import { dataLunga, interval, ora, ziIso } from "@/lib/format";
 import { logout, useRequireRole } from "@/lib/auth";
 import type { OrarApi, ProgramareApi, SedintaApi } from "@/lib/types";
-import { ConfirmareOra, PreluareModal, type SedintaDeschisa } from "@/components/PreluareModal";
+import { ConfirmareOra, ConfirmareStop, PreluareModal, type SedintaDeschisa } from "@/components/PreluareModal";
 import { minSec } from "@/components/aat/ui";
 
 type Stare = "programat" | "activ" | "incheiat";
@@ -330,6 +330,7 @@ export default function TerapeutPage() {
   const [ocupat, setOcupat] = useState(false);
   const [preluare, setPreluare] = useState<{ card: Card; open: SedintaDeschisa[]; outside: boolean } | null>(null);
   const [confirmOra, setConfirmOra] = useState<{ card: Card; mesaj: string } | null>(null);
+  const [deOprit, setDeOprit] = useState<Card | null>(null);
 
   const incarca = useCallback(async () => {
     if (!token) return;
@@ -443,7 +444,7 @@ export default function TerapeutPage() {
 
   let acumCard: ReactNode;
   if (!incarcat) acumCard = <p className="m-0 text-sm text-ink-mute">Se încarcă programul…</p>;
-  else if (activ) acumCard = <AcumActiv c={activ} urmatorul={urmatorDupaActiv} ocupat={ocupat} onStop={() => stop(activ)} />;
+  else if (activ) acumCard = <AcumActiv c={activ} urmatorul={urmatorDupaActiv} ocupat={ocupat} onStop={() => setDeOprit(activ)} />;
   else if (dePredat) acumCard = <AcumPredare c={dePredat} ocupat={ocupat} onPredat={() => predat(dePredat)} />;
   else if (urmator) acumCard = <AcumUrmeaza c={urmator} ocupat={ocupat} onSosit={() => sosit(urmator)} onStart={() => porneste(urmator)} />;
   else acumCard = <AcumGata deAzi={deAzi} onZile={() => setTab("viitoare")} />;
@@ -578,6 +579,18 @@ export default function TerapeutPage() {
           mesaj={confirmOra.mesaj}
           onCancel={() => setConfirmOra(null)}
           onConfirm={() => porneste(confirmOra.card, { confirm_outside_schedule: true })}
+        />
+      )}
+      {deOprit && (
+        <ConfirmareStop
+          copil={deOprit.nume}
+          start={deOprit.sedinta?.start_real}
+          minutePlan={deOprit.minute}
+          onCancel={() => setDeOprit(null)}
+          onConfirm={async () => {
+            await stop(deOprit);
+            setDeOprit(null);
+          }}
         />
       )}
       {preluare && (

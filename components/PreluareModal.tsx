@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { CircleAlert, Clock } from "lucide-react";
+import { CircleAlert, CircleStop, Clock } from "lucide-react";
+import { minSec } from "@/components/aat/ui";
+import { useServerNow } from "@/lib/clock";
 import { ora } from "@/lib/format";
 
 export type SedintaDeschisa = {
@@ -16,6 +18,8 @@ const motive = ["A uitat să oprească", "Start din greșeală", "Altul"];
 
 const butonPrincipal =
   "flex h-[52px] cursor-pointer items-center justify-center rounded-[10px] bg-act px-4 text-base font-medium text-white transition-colors hover:bg-act-ink disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-act";
+const butonOprire =
+  "flex h-[52px] cursor-pointer items-center justify-center rounded-[10px] bg-navy px-4 text-base font-medium text-white transition-colors hover:bg-navy-soft disabled:cursor-not-allowed disabled:opacity-45";
 const butonSecundar =
   "flex h-[52px] cursor-pointer items-center justify-center rounded-[10px] border border-hair-strong bg-white px-[18px] text-base font-medium text-ink transition-colors hover:bg-page";
 
@@ -172,6 +176,60 @@ export function ConfirmareOra({ mesaj, onCancel, onConfirm }: { mesaj: string; o
           className={`${butonPrincipal} flex-1`}
         >
           Pornește oricum
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+// Confirmare înainte de Stop: ședința se oprește doar dacă terapeutul confirmă
+export function ConfirmareStop({
+  copil,
+  start,
+  minutePlan,
+  onCancel,
+  onConfirm,
+}: {
+  copil: string;
+  start?: string | null;
+  minutePlan: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const now = useServerNow();
+  const [trimit, setTrimit] = useState(false);
+  const sec = now !== null && start ? Math.max(0, (now - Date.parse(start)) / 1000) : null;
+  return (
+    <Sheet titlu={`Oprești ședința cu ${copil}?`} icon={<CircleStop className="size-4" strokeWidth={1.5} />}>
+      <p className="text-sm leading-[21px] text-ink-soft">
+        Pornită la <span className="num">{ora(start)}</span>
+        {sec !== null && (
+          <>
+            {" "}
+            · până acum <span className="num">{minSec(sec)}</span> din <span className="num">{minutePlan}</span> min
+          </>
+        )}
+        . Ora de oprire se salvează acum; după aceea o mai poate corecta doar coordonatorul.
+      </p>
+      {sec !== null && sec < 180 && (
+        <p className="text-sm leading-[21px] text-brand-orange-dark">
+          Ședința a durat sub 3 minute, așa că ajunge la coordonator spre verificare.
+        </p>
+      )}
+      <div className="flex gap-2.5">
+        <button type="button" onClick={onCancel} className={butonSecundar}>
+          Continuă ședința
+        </button>
+        <button
+          type="button"
+          disabled={trimit}
+          onClick={() => {
+            setTrimit(true);
+            onConfirm();
+          }}
+          className={`${butonOprire} flex-1`}
+        >
+          {trimit ? "Se oprește…" : "Oprește ședința"}
         </button>
       </div>
     </Sheet>
