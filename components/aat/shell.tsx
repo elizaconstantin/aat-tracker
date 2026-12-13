@@ -1,12 +1,13 @@
 "use client";
-// Cadrul paginilor de coordonator și conducere: meniul lateral (se închide și se deschide doar din buton,
-// starea rămâne aceeași de la o pagină la alta și se ține minte în browser) și antetul fiecărei pagini.
+// Cadrul paginilor de coordonator și conducere: meniul lateral (deschis după logare pe ecrane late; apoi se închide
+// și se deschide doar din buton, starea rămâne aceeași de la o pagină la alta) și antetul fiecărei pagini.
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { logout, roleLabel, type User } from "@/lib/auth";
+import { MENIU_KEY } from "@/lib/store";
 
 export type NavItem = {
   href: string;
@@ -15,12 +16,14 @@ export type NavItem = {
   numar?: number;
 };
 
-const CHEIE = "aat-meniu-deschis";
 const EVENIMENT = "aat-meniu";
 
 function citeste() {
   try {
-    return localStorage.getItem(CHEIE) === "1";
+    const v = localStorage.getItem(MENIU_KEY);
+    // nimic salvat (imediat după logare): deschis, cu excepția telefonului, unde meniul ar acoperi pagina
+    if (v === null) return window.matchMedia("(min-width: 768px)").matches;
+    return v === "1";
   } catch {
     return false;
   }
@@ -37,7 +40,7 @@ function aboneaza(cb: () => void) {
 
 function seteaza(deschis: boolean) {
   try {
-    localStorage.setItem(CHEIE, deschis ? "1" : "0");
+    localStorage.setItem(MENIU_KEY, deschis ? "1" : "0");
   } catch {
     // fără stocare: meniul rămâne cum e până la reîncărcare
   }

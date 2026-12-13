@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { AUTH_EVENT, USER_KEY, clearStoredUser } from "@/lib/store";
+import { AUTH_EVENT, MENIU_KEY, USER_KEY, clearStoredUser } from "@/lib/store";
 
 export type Role = "terapeut" | "coordonator" | "conducere";
 export type User = { email: string; name: string; role: Role; token: string };
@@ -40,6 +40,8 @@ export async function login(email: string, password: string): Promise<User> {
     token: access_token,
   };
   localStorage.setItem(USER_KEY, JSON.stringify(user));
+  // la fiecare logare meniul lateral pornește deschis (pe telefon rămâne închis, ca să nu acopere pagina)
+  localStorage.removeItem(MENIU_KEY);
   window.dispatchEvent(new Event(AUTH_EVENT));
   return user;
 }
