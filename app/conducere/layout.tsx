@@ -1,29 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Activity, ChartColumn } from "lucide-react";
 import { useRequireRole } from "@/lib/auth";
-import { AppHeader } from "@/components/aat/app-header";
+import { AppShell, type NavItem } from "@/components/aat/shell";
 
-const meniu = [
-  { href: "/conducere/live", eticheta: "Vedere live" },
-  { href: "/conducere", eticheta: "Rapoarte" },
+const meniu: NavItem[] = [
+  { href: "/conducere", eticheta: "Rapoarte", Icon: ChartColumn },
+  { href: "/conducere/live", eticheta: "Vedere live", Icon: Activity },
 ];
 
 export default function LayoutConducere({ children }: { children: ReactNode }) {
   const { user, allowed } = useRequireRole("conducere");
 
   if (!allowed) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Se verifică accesul…
-      </div>
-    );
+    return <div className="flex min-h-screen items-center justify-center text-sm text-ink-mute">Se verifică accesul…</div>;
   }
 
   return (
-    <div className="min-h-screen bg-[#F3F5F8] text-navy">
-      <AppHeader user={user} meniu={meniu} acasa="/conducere" />
+    <AppShell user={user} meniu={meniu} eticheta="Conducere" acasa="/conducere">
       {children}
-    </div>
+    </AppShell>
   );
 }

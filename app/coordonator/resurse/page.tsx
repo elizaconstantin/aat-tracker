@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { PageHero } from "@/components/aat/page-hero";
+import { PageHeader, Pagina } from "@/components/aat/shell";
+import { Segmente } from "@/components/aat/ui";
 import { api, del, errorMessage, patch, post, put } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { ZILE, dataScurta, ziIso } from "@/lib/format";
@@ -48,7 +49,7 @@ function Chips({ toate, alese, onChange }: { toate: { id: number; nume: string }
             type="button"
             aria-pressed={ales}
             onClick={() => onChange(ales ? alese.filter((i) => i !== x.id) : [...alese, x.id])}
-            className={`rounded-full border px-3 py-1 text-sm transition ${ales ? "border-primary bg-primary/10 text-primary" : "border-slate-200 hover:border-primary/40"}`}
+            className={`rounded-full border px-3 py-1 text-sm transition ${ales ? "border-primary bg-primary/10 text-act" : "border-hair-strong hover:border-act/40"}`}
           >
             {x.nume}
           </button>
@@ -251,29 +252,14 @@ export default function Resurse() {
   ];
 
   return (
-    <>
-      <PageHero
-        eticheta="RESURSE"
-        titlu={
-          <>
-            Reguli de <span className="text-brand-orange">orar</span>
-          </>
-        }
-        subtitlu="Program și blocaje ale terapeuților, relații copil–terapeut, disponibilitatea copiilor, grupuri aprobate și concedii."
+    <Pagina>
+      <PageHeader
+        titlu="Resurse"
+        subtitlu="Program și blocaje ale terapeuților, relații copil–terapeut, disponibilitatea copiilor, grupuri aprobate și concedii"
       />
-      <main className="mx-auto -mt-20 max-w-[1240px] space-y-5 px-6 pb-14 md:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 shadow-[0_16px_40px_rgba(18,26,46,0.12)]">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-[#EEF1F5] p-1">
-            {taburi.map((t) => (
-              <button
-                key={t.k}
-                onClick={() => setTab(t.k)}
-                className={`h-10 rounded-[9px] px-4 text-sm transition ${tab === t.k ? "bg-primary font-bold text-white" : "font-semibold text-slate-600 hover:bg-[#E1E7EF]"}`}
-              >
-                {t.t}
-              </button>
-            ))}
-          </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmente eticheta="Secțiune" valoare={tab} onChange={setTab} optiuni={taburi.map((t) => ({ cheie: t.k, text: t.t }))} />
           <Button
             variant="outline"
             onClick={() =>
@@ -292,7 +278,7 @@ export default function Resurse() {
           >
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
-                <thead className="border-y bg-slate-50 text-left text-xs text-muted-foreground">
+                <thead className="border-y border-hair bg-[#FAFBFC] text-left text-[13px] text-ink-soft">
                   <tr>
                     <th className="px-6 py-2 font-medium">Terapeut</th>
                     <th className="px-3 py-2 font-medium">Normă</th>
@@ -307,22 +293,22 @@ export default function Resurse() {
                       <td className="px-6 py-3">
                         <div className="font-medium">{t.full_name}</div>
                         <code className="text-xs text-muted-foreground">{t.email}</code>
-                        {!t.is_active && <Badge className="ml-2 bg-slate-100 text-slate-600">inactiv</Badge>}
+                        {!t.is_active && <Badge className="ml-2 bg-segment text-ink-soft">inactiv</Badge>}
                       </td>
                       <td className="px-3 py-3">
-                        <button className="text-left hover:text-primary" onClick={() => deschide({ tip: "norma", t })}>
+                        <button className="text-left hover:text-act-ink" onClick={() => deschide({ tip: "norma", t })}>
                           {t.contract_hours_per_day != null ? `${t.contract_hours_per_day} h contract/zi` : "—"}
                           <br />
                           {t.therapy_hours_per_day != null ? `${t.therapy_hours_per_day} h terapie/zi (${t.therapy_hours_per_day * 5} h/săpt.)` : "editează"}
                         </button>
                       </td>
                       <td className="px-3 py-3">
-                        <button className="text-left hover:text-primary" onClick={() => deschide({ tip: "program", t })}>
+                        <button className="text-left hover:text-act-ink" onClick={() => deschide({ tip: "program", t })}>
                           {rezumat(t.availability)}
                         </button>
                       </td>
                       <td className="px-3 py-3">
-                        <button className="text-left hover:text-primary" onClick={() => deschide({ tip: "blocaje", t })}>
+                        <button className="text-left hover:text-act-ink" onClick={() => deschide({ tip: "blocaje", t })}>
                           {(t.blocks ?? []).length === 0
                             ? "niciunul"
                             : (t.blocks ?? []).map((b) => (
@@ -334,7 +320,7 @@ export default function Resurse() {
                         </button>
                       </td>
                       <td className="px-6 py-3">
-                        <button className="text-left hover:text-primary" onClick={() => deschide({ tip: "copii-terapeut", t })}>
+                        <button className="text-left hover:text-act-ink" onClick={() => deschide({ tip: "copii-terapeut", t })}>
                           {(t.child_ids ?? []).length ? (t.child_ids ?? []).map(numeCopil).join(", ") : "oricare (nerestricționat)"}
                         </button>
                       </td>
@@ -387,7 +373,7 @@ export default function Resurse() {
                           <Badge className="bg-amber-50 text-amber-800">neaprobat</Badge>
                         )}
                       </div>
-                      <button className="text-muted-foreground hover:text-primary" onClick={() => deschide({ tip: "grup-terapeuti", g })}>
+                      <button className="text-muted-foreground hover:text-act-ink" onClick={() => deschide({ tip: "grup-terapeuti", g })}>
                         Terapeuți: {g.therapists.length ? g.therapists.join(", ") : "oricare compatibil"}
                       </button>
                     </div>
@@ -537,7 +523,6 @@ export default function Resurse() {
           </Sectiune>
           </>
         )}
-      </main>
 
       <Dialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)}>
         <DialogContent className="sm:max-w-lg">
@@ -628,6 +613,6 @@ export default function Resurse() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </Pagina>
   );
 }
