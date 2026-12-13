@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,23 +35,21 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
   const token = useUser().user?.token;
   const luni = mutaZi(zi, -ziDinSaptamana(zi));
   const [fisier, setFisier] = useState<File | null>(null);
-  const [foaie, setFoaie] = useState("Demo 10 copii");
   const [mod, setMod] = useState<Mod>("luna");
   const [saptamana, setSaptamana] = useState(ziDinSaptamana(zi) >= 5 ? mutaZi(luni, 7) : luni);
   const [ziExcel, setZiExcel] = useState(Math.min(4, ziDinSaptamana(zi)));
   const [dataTinta, setDataTinta] = useState(zi);
-  const [reguli, setReguli] = useState(true);
   const [r, setR] = useState<Rezultat | null>(null);
   const [eroare, setEroare] = useState("");
   const [lucrez, setLucrez] = useState(false);
+  const [verific, setVerific] = useState(false);
+  const cerere = useRef(0);
 
   const reseteaza = () => setR(null);
 
-  async function trimite(dryRun: boolean) {
-    if (!fisier) return;
-    const corp = new FormData();
-    corp.append("file", fisier);
-    const p = new URLSearchParams({ dry_run: String(dryRun), sheet: foaie, mode: mod, apply_demo_rules: String(reguli) });
+  // Foaia „Demo 10 copii” și regulile din „Reguli demo” sunt valorile implicite ale serverului
+  function parametri(dryRun: boolean) {
+    const p = new URLSearchParams({ dry_run: String(dryRun), mode: mod });
     if (mod === "zi") {
       p.set("target_date", dataTinta);
       p.set("source_weekday", String(ziExcel));
@@ -59,12 +57,42 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
     } else {
       p.set("week_start", saptamana);
     }
+    return p;
+  }
+
+  // Verificarea pornește singură când alegi fișierul sau schimbi cum se pune în calendar (nu salvează nimic)
+  useEffect(() => {
+    if (!fisier || !token) return;
+    const nr = ++cerere.current;
+    const p = parametri(true);
+    const t = setTimeout(async () => {
+      const corp = new FormData();
+      corp.append("file", fisier);
+      setEroare("");
+      setVerific(true);
+      try {
+        const data = await upload<Rezultat>(`/schedule/import?${p}`, corp, token);
+        if (nr === cerere.current) setR(data);
+      } catch (e) {
+        if (nr === cerere.current) setEroare(errorMessage(e));
+      } finally {
+        if (nr === cerere.current) setVerific(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+    // parametri() citește exact valorile de mai jos
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fisier, token, mod, saptamana, ziExcel, dataTinta]);
+
+  async function importa() {
+    if (!fisier) return;
+    const corp = new FormData();
+    corp.append("file", fisier);
     setEroare("");
     setLucrez(true);
     try {
-      const data = await upload<Rezultat>(`/schedule/import?${p}`, corp, token);
-      if (dryRun) setR(data);
-      else onGata(data.dates[0] ?? data.date_from);
+      const data = await upload<Rezultat>(`/schedule/import?${parametri(false)}`, corp, token);
+      onGata(data.dates[0] ?? data.date_from);
     } catch (e) {
       setEroare(errorMessage(e));
     } finally {
@@ -90,23 +118,15 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <span className="font-medium">Foaia</span>
+          <span className="font-medium">Cum se pune în calendar</span>
           <select
             className={selectClass}
-            value={foaie}
+            value={mod}
             onChange={(e) => {
-              setFoaie(e.target.value);
-              setReguli(e.target.value === "Demo 10 copii");
+              setMod(e.target.value as Mod);
               reseteaza();
             }}
           >
-            <option>Demo 10 copii</option>
-            <option>Orar general</option>
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <span className="font-medium">Cum se pune în calendar</span>
-          <select className={selectClass} value={mod} onChange={(e) => { setMod(e.target.value as Mod); reseteaza(); }}>
             <option value="luna">Toată luna (aceeași săptămână se repetă)</option>
             <option value="saptamani">Doar o săptămână</option>
             <option value="zi">O singură zi din Excel, pe o dată aleasă (demo)</option>
@@ -116,7 +136,14 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
           <>
             <div className="space-y-1.5">
               <span className="font-medium">Ziua din Excel</span>
-              <select className={selectClass} value={ziExcel} onChange={(e) => { setZiExcel(Number(e.target.value)); reseteaza(); }}>
+              <select
+                className={selectClass}
+                value={ziExcel}
+                onChange={(e) => {
+                  setZiExcel(Number(e.target.value));
+                  reseteaza();
+                }}
+              >
                 {ZILE.slice(0, 5).map((z, i) => (
                   <option key={z} value={i}>
                     {z}
@@ -126,27 +153,39 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
             </div>
             <div className="space-y-1.5">
               <span className="font-medium">Pe data</span>
-              <Input type="date" value={dataTinta} onChange={(e) => { setDataTinta(e.target.value); reseteaza(); }} />
+              <Input
+                type="date"
+                value={dataTinta}
+                onChange={(e) => {
+                  setDataTinta(e.target.value);
+                  reseteaza();
+                }}
+              />
             </div>
           </>
         ) : (
           <div className="space-y-1.5">
             <span className="font-medium">{mod === "luna" ? "Începând cu săptămâna din" : "Săptămâna din"}</span>
-            <Input type="date" value={saptamana} onChange={(e) => { setSaptamana(e.target.value); reseteaza(); }} />
+            <Input
+              type="date"
+              value={saptamana}
+              onChange={(e) => {
+                setSaptamana(e.target.value);
+                reseteaza();
+              }}
+            />
           </div>
         )}
       </div>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={reguli} onChange={(e) => { setReguli(e.target.checked); reseteaza(); }} className="size-4 accent-[#2A72AE]" />
-        Aplică regulile din foaia „Reguli demo” (norme, relații copil–terapeut, disponibilitate, grupuri)
-      </label>
 
       {eroare && <p className="text-rose-700">{eroare}</p>}
 
       {r && (
         <div className="max-h-[45vh] space-y-3 overflow-y-auto rounded-lg border bg-page p-3">
           <p>
-            {r.dates.length ? `${dataScurta(r.dates[0])} – ${dataScurta(r.dates[r.dates.length - 1])} (${r.dates.length} zile)` : "Nicio zi viitoare în interval"}
+            {r.dates.length
+              ? `${dataScurta(r.dates[0])} – ${dataScurta(r.dates[r.dates.length - 1])} (${r.dates.length} zile)`
+              : "Nicio zi viitoare în interval"}
             : <b>{r.appointments_created} programări noi</b>, {r.duplicates_skipped} existau deja,{" "}
             <b className={r.conflicts_skipped ? "text-rose-700" : ""}>{r.conflicts_skipped} imposibil de plasat</b>, {r.blocks_imported}{" "}
             intervale blocate (celule roșii).
@@ -164,7 +203,9 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
             </div>
           )}
           {r.children_created.length > 0 && <p>Copii noi: {r.children_created.join(", ")}</p>}
-          {r.rules_applied && <p>Reguli demo aplicate{r.groups_created.length ? `; grupuri create: ${r.groups_created.join(", ")}` : ""}.</p>}
+          {r.rules_applied && (
+            <p>Reguli demo aplicate{r.groups_created.length ? `; grupuri create: ${r.groups_created.join(", ")}` : ""}.</p>
+          )}
           {r.impossible.length > 0 && (
             <div>
               <p className="font-medium text-rose-700">Ședințe imposibil de plasat (rămân vizibile aici):</p>
@@ -197,13 +238,16 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
         <Button variant="outline" onClick={onRenunta}>
           Renunță
         </Button>
-        <Button disabled={!fisier || lucrez || (r !== null && r.appointments_created === 0 && r.blocks_imported === 0)} onClick={() => trimite(!r)}>
-          {lucrez ? "Se lucrează…" : r ? `Importă ${r.appointments_created} programări` : "Verifică fișierul"}
+        <Button
+          disabled={!fisier || !r || lucrez || verific || (r.appointments_created === 0 && r.blocks_imported === 0)}
+          onClick={importa}
+        >
+          {lucrez ? "Se importă…" : verific ? "Se verifică fișierul…" : r ? `Importă ${r.appointments_created} programări` : "Importă"}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Previzualizarea nu salvează nimic. Celulele roșii rămân blocate; notațiile cu „?” și blocajele fără oră sunt semnalate pentru
-        clarificare.
+        Fișierul se verifică singur, iar nimic nu se salvează până apeși Importă. Se citește foaia „Demo 10 copii” și se aplică regulile din
+        „Reguli demo”. Celulele roșii rămân blocate; notațiile cu „?” și blocajele fără oră sunt semnalate pentru clarificare.
       </p>
     </div>
   );

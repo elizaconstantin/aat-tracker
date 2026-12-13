@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Clock, TriangleAlert } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { CircleAlert, Clock } from "lucide-react";
 import { ora } from "@/lib/format";
 
 export type SedintaDeschisa = {
@@ -14,17 +14,34 @@ export type SedintaDeschisa = {
 
 const motive = ["A uitat să oprească", "Start din greșeală", "Altul"];
 
-// Fereastră de jos (pe telefon) / centrată (pe calculator)
-export function Sheet({ children, label }: { children: ReactNode; label: string }) {
+const butonPrincipal =
+  "flex h-[52px] cursor-pointer items-center justify-center rounded-[10px] bg-act px-4 text-base font-medium text-white transition-colors hover:bg-act-ink disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-act";
+const butonSecundar =
+  "flex h-[52px] cursor-pointer items-center justify-center rounded-[10px] border border-hair-strong bg-white px-[18px] text-base font-medium text-ink transition-colors hover:bg-page";
+
+// Fereastră de jos (pe telefon) / centrată (pe ecrane late)
+export function Sheet({ titlu, icon, children }: { titlu: ReactNode; icon: ReactNode; children: ReactNode }) {
+  const id = useId();
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 lg:items-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/45 lg:items-center lg:p-6">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={label}
-        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t-4 border-[#F7931E] bg-white px-5 pb-6 pt-3 text-slate-900 shadow-2xl lg:rounded-3xl"
+        aria-labelledby={id}
+        className="flex max-h-[92vh] w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto rounded-t-2xl bg-white px-5 pt-2.5 pb-6 text-ink lg:rounded-2xl lg:pt-6"
       >
-        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-slate-200 lg:hidden" />
+        <span aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-[#DDE2EA] lg:hidden" />
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#FFF3E6] text-brand-orange-dark"
+          >
+            {icon}
+          </span>
+          <h2 id={id} className="mt-1.5 text-lg leading-[1.3] font-medium">
+            {titlu}
+          </h2>
+        </div>
         {children}
       </div>
     </div>
@@ -47,76 +64,76 @@ export function PreluareModal({
   const [detalii, setDetalii] = useState("");
   const [trimit, setTrimit] = useState(false);
   const motivFinal = motiv === "Altul" ? detalii.trim() : motiv;
+  const unul = open.length === 1 ? open[0] : null;
+  const dela = unul && !unul.same_therapist ? unul.therapist : null;
+
+  const titlu = unul
+    ? unul.same_therapist
+      ? `${unul.child} are încă o ședință pornită de tine`
+      : `${unul.child} e încă în ședință cu ${unul.therapist}`
+    : "Ședința anterioară este încă deschisă";
 
   return (
-    <Sheet label="Ședința anterioară este încă deschisă">
-      <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-          <TriangleAlert className="h-5 w-5" />
-        </span>
-        <h2 className="pt-1 text-xl font-bold leading-snug">Ședința anterioară este încă deschisă</h2>
-      </div>
-
+    <Sheet titlu={titlu} icon={<CircleAlert className="size-4" strokeWidth={1.5} />}>
       {open.map((o) => (
-        <p key={o.session_id} className="mt-3 text-[15px] text-slate-600">
-          {o.child} are o ședință pornită la <strong className="text-slate-900">{ora(o.start_real)}</strong>{" "}
-          {o.same_therapist ? "chiar de tine" : <>de <strong className="text-slate-900">{o.therapist}</strong></>}, care nu a
-          fost oprită.
+        <p key={o.session_id} className="text-sm leading-[21px] text-ink-soft">
+          {o.same_therapist ? (
+            <>
+              Ai pornit-o la <span className="num">{ora(o.start_real)}</span> și nu ai oprit-o.
+            </>
+          ) : (
+            <>
+              {open.length > 1 ? `${o.child}: ședința` : "Ședința"} lui {o.therapist} a pornit la{" "}
+              <span className="num">{ora(o.start_real)}</span> și nu a fost oprită.
+            </>
+          )}
         </p>
       ))}
-
-      <p className="mt-3 rounded-xl bg-slate-100 p-3 text-sm text-slate-600">
-        Dacă ai preluat copilul, ședința veche se închide acum ({acum}), a ta pornește, iar coordonatorul primește cazul
-        spre aprobare. Ora înregistrată rămâne vizibilă chiar dacă se corectează ulterior.
+      <p className="text-sm leading-[21px] text-ink-soft">
+        Dacă ai preluat copilul, ea se închide acum (<span className="num">{acum}</span>), a ta pornește, iar coordonatorul primește cazul
+        spre aprobare. Ora înregistrată rămâne vizibilă și dacă se corectează.
       </p>
 
       <label
-        className={`mt-4 flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 font-semibold transition ${
-          confirmat ? "border-[#1B8BC4] bg-sky-50" : "border-slate-200"
+        className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] border px-3.5 text-[15px] transition-colors ${
+          confirmat ? "border-act bg-act-tint" : "border-[rgb(17_24_39/0.16)] bg-white"
         }`}
       >
-        <input
-          type="checkbox"
-          checked={confirmat}
-          onChange={(e) => setConfirmat(e.target.checked)}
-          className="h-5 w-5 accent-[#1B8BC4]"
-        />
-        Confirm că am preluat copilul
+        <input type="checkbox" checked={confirmat} onChange={(e) => setConfirmat(e.target.checked)} className="size-5 accent-[#2A72AE]" />
+        Am preluat copilul{dela ? ` de la ${dela}` : ""}
       </label>
 
-      <p className="mt-5 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Motiv *</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {motive.map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={motiv === m}
-            onClick={() => setMotiv(m)}
-            className={`rounded-full border-2 px-4 py-2.5 text-sm font-semibold transition ${
-              motiv === m ? "border-[#1B8BC4] bg-sky-50 text-[#1677A8]" : "border-slate-200 text-slate-800 hover:border-slate-300"
-            }`}
-          >
-            {m}
-          </button>
-        ))}
+      <div>
+        <div className="text-[13px] text-ink-soft">Motiv</div>
+        <div role="group" aria-label="Motiv" className="mt-2 flex flex-wrap gap-2">
+          {motive.map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={motiv === m}
+              onClick={() => setMotiv(m)}
+              className={`h-10 cursor-pointer rounded-full border px-3.5 text-sm transition-colors ${
+                motiv === m ? "border-act bg-act-tint text-act-deep" : "border-[rgb(17_24_39/0.16)] bg-white text-ink hover:bg-page"
+              }`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+        {motiv === "Altul" && (
+          <textarea
+            value={detalii}
+            onChange={(e) => setDetalii(e.target.value)}
+            placeholder="Scrie motivul"
+            aria-label="Motivul preluării"
+            rows={3}
+            className="mt-3 w-full rounded-[10px] border border-[rgb(17_24_39/0.16)] bg-white p-3 text-base outline-none focus-visible:border-act focus-visible:ring-3 focus-visible:ring-act/30"
+          />
+        )}
       </div>
 
-      {motiv === "Altul" && (
-        <textarea
-          value={detalii}
-          onChange={(e) => setDetalii(e.target.value)}
-          placeholder="Scrie motivul"
-          rows={3}
-          className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-base"
-        />
-      )}
-
-      <div className="mt-6 flex gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-xl border border-slate-300 px-5 py-4 font-semibold hover:bg-slate-50"
-        >
+      <div className="flex gap-2.5">
+        <button type="button" onClick={onCancel} className={butonSecundar}>
           Renunță
         </button>
         <button
@@ -126,41 +143,33 @@ export function PreluareModal({
             setTrimit(true);
             onConfirm(motivFinal);
           }}
-          className="flex-1 rounded-xl bg-[#1B8BC4] py-4 text-sm font-bold uppercase tracking-[0.12em] text-white shadow-lg shadow-sky-700/20 transition hover:bg-[#1677A8] disabled:opacity-40"
+          className={`${butonPrincipal} flex-1`}
         >
-          Confirmă preluarea
+          {trimit ? "Se pornește…" : "Preiau ședința"}
         </button>
       </div>
     </Sheet>
   );
 }
 
-export function ConfirmareOra({
-  mesaj,
-  onCancel,
-  onConfirm,
-}: {
-  mesaj: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
+export function ConfirmareOra({ mesaj, onCancel, onConfirm }: { mesaj: string; onCancel: () => void; onConfirm: () => void }) {
+  const [trimit, setTrimit] = useState(false);
   return (
-    <Sheet label="Pornire în afara orarului">
-      <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-          <Clock className="h-5 w-5" />
-        </span>
-        <h2 className="pt-1 text-xl font-bold leading-snug">Pornești în afara orarului?</h2>
-      </div>
-      <p className="mt-3 text-[15px] text-slate-600">{mesaj}</p>
-      <div className="mt-6 flex gap-3">
-        <button type="button" onClick={onCancel} className="rounded-xl border border-slate-300 px-5 py-4 font-semibold hover:bg-slate-50">
+    <Sheet titlu="Pornești în afara orarului?" icon={<Clock className="size-4" strokeWidth={1.5} />}>
+      <p className="text-sm leading-[21px] text-ink-soft">{mesaj}</p>
+      <p className="text-sm leading-[21px] text-ink-soft">Dacă pornești oricum, ședința ajunge la coordonator spre verificare.</p>
+      <div className="flex gap-2.5">
+        <button type="button" onClick={onCancel} className={butonSecundar}>
           Renunță
         </button>
         <button
           type="button"
-          onClick={onConfirm}
-          className="flex-1 rounded-xl bg-[#1B8BC4] py-4 text-sm font-bold uppercase tracking-[0.12em] text-white hover:bg-[#1677A8]"
+          disabled={trimit}
+          onClick={() => {
+            setTrimit(true);
+            onConfirm();
+          }}
+          className={`${butonPrincipal} flex-1`}
         >
           Pornește oricum
         </button>
