@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PageHero } from "@/components/aat/page-hero";
+import { PageHeader, Pagina } from "@/components/aat/shell";
 import { api, errorMessage, post } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { dataLunga, dataScurta, interval, mutaZi, ziIso } from "@/lib/format";
@@ -30,7 +30,7 @@ function Tabel({ r }: { r: Rezultat }) {
                 <span className="text-muted-foreground">
                   {dataScurta(m.date)} · {interval(m.start, m.end)} · {m.from_therapist}
                 </span>
-                <ArrowRight className="size-4 text-primary" />
+                <ArrowRight className="size-4 text-act" />
                 <span className="font-medium">
                   {m.to_therapist} · {interval(m.new_start, m.new_end)}
                 </span>
@@ -144,17 +144,12 @@ export default function Planificare() {
   const numeTerapeut = terapeuti.find((t) => t.id === terapeut)?.full_name;
 
   return (
-    <>
-      <PageHero
-        eticheta="PLANIFICARE"
-        titlu={
-          <>
-            Absențe și <span className="text-brand-orange">redistribuire</span>
-          </>
-        }
-        subtitlu="Ședințele se mută doar la terapeuți compatibili, în intervale libere și neblocate. Ce nu încape rămâne vizibil."
+    <Pagina>
+      <PageHeader
+        titlu="Planificare"
+        subtitlu="Absențe și redistribuire. Ședințele se mută doar la terapeuți compatibili, în intervale libere și neblocate; ce nu încape rămâne vizibil"
       />
-      <main className="mx-auto -mt-20 max-w-[1240px] space-y-6 px-6 pb-14 md:px-10">
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -248,7 +243,6 @@ export default function Planificare() {
             {replan && <Tabel r={replan} />}
           </CardContent>
         </Card>
-      </main>
-    </>
+    </Pagina>
   );
 }

@@ -7,5 +7,5 @@ export default async function PaginaProgramari({
 }) {
   const sp = await searchParams;
   const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : undefined;
-  return <ProgramariClient dataInitiala={data} adaugaInitial={sp.adauga === "1"} />;
+  return <ProgramariClient dataInitiala={data} adaugaInitial={sp.adauga === "1"} importInitial={sp.import === "1"} />;
 }

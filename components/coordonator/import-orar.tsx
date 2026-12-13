@@ -74,7 +74,7 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
 
   return (
     <div className="space-y-4 text-sm">
-      <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-sm font-medium text-primary hover:bg-primary/10">
+      <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-dashed border-act/40 bg-act-tint/60 px-4 py-3 text-sm font-medium text-act-deep hover:bg-act-tint">
         <FileSpreadsheet className="size-5" />
         {fisier?.name ?? "Alege fișierul Excel (.xlsx)"}
         <input
@@ -137,14 +137,14 @@ export default function ImportOrar({ zi, onGata, onRenunta }: { zi: string; onGa
         )}
       </div>
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={reguli} onChange={(e) => { setReguli(e.target.checked); reseteaza(); }} className="size-4 accent-[#2F7FC1]" />
+        <input type="checkbox" checked={reguli} onChange={(e) => { setReguli(e.target.checked); reseteaza(); }} className="size-4 accent-[#2A72AE]" />
         Aplică regulile din foaia „Reguli demo” (norme, relații copil–terapeut, disponibilitate, grupuri)
       </label>
 
       {eroare && <p className="text-rose-700">{eroare}</p>}
 
       {r && (
-        <div className="max-h-[45vh] space-y-3 overflow-y-auto rounded-lg border bg-slate-50 p-3">
+        <div className="max-h-[45vh] space-y-3 overflow-y-auto rounded-lg border bg-page p-3">
           <p>
             {r.dates.length ? `${dataScurta(r.dates[0])} – ${dataScurta(r.dates[r.dates.length - 1])} (${r.dates.length} zile)` : "Nicio zi viitoare în interval"}
             : <b>{r.appointments_created} programări noi</b>, {r.duplicates_skipped} existau deja,{" "}
